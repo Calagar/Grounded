@@ -1,3 +1,5 @@
+<img src="assets/grounded-logo.png" width="128" height="128" alt="Grounded logo">
+
 # Grounded for NovelAI
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
