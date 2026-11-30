@@ -303,18 +303,16 @@ function sceneGuidance(scene: Scene, config: Settings, focus: string[]): string 
     );
     return [
         "[GROUNDED_SCENE_STATE]",
-        scene.place ? `Last tracked location: ${scene.place}. Check it against the recent story.` : "Infer the current location and cast from explicit recent evidence.",
+        scene.place ? `Last tracked location: ${scene.place}. Defer to newer evidence.` : "Use established location and cast.",
         ...rows,
         ...(config.knowledgeBoundaries ? [
-            "PRIORITY — PER-CHARACTER KNOWLEDGE: Before any line or decision, verify who directly saw, heard, was told, or credibly learned the needed fact. Keep group boundaries even when several groups share the same room. A private fact still belongs only to its actual witnesses and recipients; each named listener must have a supported information path.",
-            "Treat private conversations, player thoughts, narrative and author notes as inaccessible to other NPCs. When evidence is missing, write an uninformed reaction, a question, an uncertain guess based on observable evidence, or an explicit on-page relay. Never invent a retroactive information path."
+            "Each listed fact belongs to its named NPC. Require a supported information path for anyone else."
         ] : []),
         ...(config.realism || config.livingWorld ? [
             focus.length
-                ? `If physically and narratively appropriate, give ${focus[0]} and ${focus[1]} one brief, concrete NPC-to-NPC exchange or shared task on their own initiative in this continuation. Use their existing goals or conversation topic. Keep other groups active in the background. Do not force the player's reply or reveal an inaudible exchange to the viewpoint.`
-                : "If at least two established NPCs can interact here, have a small group initiate one brief exchange or task with each other. Use their existing context and allow other groups to continue in the background."
+                ? `If appropriate, let ${focus[0]} and ${focus[1]} initiate one brief exchange or shared task based on their goals. Keep other groups active in the background.`
+                : "When appropriate, let two established NPCs initiate a brief exchange or task while other groups continue."
         ] : []),
-        "Write story prose and dialogue only. Character records, group labels, and knowledge lists are private context. Never output a state report, metadata, tags, or rows after the narrative.",
         "[/GROUNDED_SCENE_STATE]"
     ].join("\n");
 }
@@ -322,22 +320,16 @@ function sceneGuidance(scene: Scene, config: Settings, focus: string[]): string 
 function playerHandoff(): string {
     return [
         PLAYER_HANDOFF,
-        "The user's latest input is the complete player turn. Resolve only the actions and dialogue the user explicitly supplied. Then write the NPCs' own actions and replies, and observable consequences.",
-        "Leave the player character in their last established position unless the user moves them or an external event physically moves them. Do not add even a small voluntary action such as nodding, following, stepping back, looking away, or reaching for an object. Do not supply new player speech, thoughts, feelings, motives, or consent.",
-        "End the narrative as soon as the player has a meaningful decision. An NPC can ask a question, make an offer, wait, or continue an independent task. Leave the player's response open.",
+        "The latest user input is the complete player turn. Add no player speech, voluntary movement, thoughts, feelings, motives or consent. Keep their position unless the user moves or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm. Stop at the next meaningful player choice.",
         "[/GROUNDED_PLAYER_HANDOFF]"
     ].join("\n");
 }
 
 function acousticBoundaryGuidance(prose: string): string {
-    const fullyIsolated = /\b(?:sound[ -]?proof(?:ed|ing)?|acoustically (?:sealed|isolated)|blocks? all sound|no sound can pass)\b/i.test(prose);
-    if (!fullyIsolated) return "";
+    if (!/\b(?:sound[ -]?proof(?:ed|ing)?|acoustically (?:sealed|isolated)|blocks? all sound|no sound can pass)\b/i.test(prose)) return "";
     return [
         ACOUSTIC_BOUNDARY,
-        "The story establishes a fully sound-isolating boundary. Wherever that boundary is intact and closed, nobody on either side can hear anything coming from the other side through it.",
-        "Zero sound crosses it: no words, voices, whispers, faint or muffled speech, murmur, music, footsteps, knocks from the far side or other audible cues. A person on the same side can still hear sounds on their own side. Do not give an outside listener awareness that anybody inside is speaking based on sound.",
-        "A closed ordinary or merely sound-dampening barrier follows its own established properties. A fully soundproof door stays closed and fully isolating until the story explicitly changes that condition. Do not invent a gap, vibration, alternate sound path, opening, or relay to make the far side audible.",
-        "If an earlier line implied that sound crossed the same intact soundproof barrier without an established exception, do not repeat or rely on that line. Base reactions only on supported information or on what the character can observe on their own side.",
+        "Zero sound crosses a closed, intact soundproof barrier in either direction, including muffled sounds, knocks or awareness of speaking. Same-side sounds and ordinary or dampening doors follow their established properties. Keep the barrier closed until the story changes it. Do not invent a gap, vibration, opening or relay, or carry forward an earlier unsupported leak.",
         "[/GROUNDED_ACOUSTIC_BOUNDARY]"
     ].join("\n");
 }
@@ -401,120 +393,89 @@ function selectCue(config: Settings, state: HistoryState, seed: number): EventCu
 
 function violenceGuidance(config: Settings): string {
     const levels = [
-        "LOW VIOLENCE: Keep newly introduced conflict verbal, social or practical. Do not introduce a new physical attack or injury. Preserve violence or injuries already established in the story rather than retconning them.",
-        "PHYSICAL CONFLICT: Slaps, fights, nonlethal assaults and limited injuries may occur when character and circumstances support them. Do not escalate newly introduced harm to severe mutilation or a fatal outcome.",
-        "HARSH REALISM: Serious assaults, crime, severe injuries and lasting consequences are possible when credible motives, actions and circumstances justify them. An NPC's reaction need not be fair or deserved. Preserve each person's actual character rather than making everyone cruel.",
-        "BRUTAL REALISM: Cruel or violent NPCs may act ruthlessly, exploit vulnerability, seriously injure others or pursue revenge when consistent with their motives and the world. Let violence have real physical, emotional and social consequences. Do not soften a credible threat merely because the player is involved, and do not manufacture brutality in every scene."
+        "LOW: New conflict is verbal, social or practical. No new attack or injury.",
+        "PHYSICAL: Plausible fights and limited injuries are allowed. No new severe or fatal harm.",
+        "HARSH: Credible serious assault, crime and lasting injury are allowed. Keep NPCs in character.",
+        "BRUTAL: Established cruel or violent NPCs may act ruthlessly when justified. Keep credible threats and their consequences without forcing brutality."
     ];
     const death = config.lethal && config.violence >= 2
-        ? "LETHAL CONSEQUENCES ENABLED: Murder, lethal violence and death are possible for NPCs and the player character. Protagonist status grants no plot armor, guaranteed escape, last-second rescue or automatic recovery. Apply actual established skill, durability, power, timing and protection. A fatal outcome must follow credible actions or established circumstances, never the mere fact that a random suggestion was chosen. Leave room to react when timing allows, without freezing an already unavoidable consequence solely to protect the player."
-        : "NEW LETHAL OUTCOMES DISABLED: Apply this nonlethal limit equally to NPCs and the player. Do not introduce a new death, murder or fatal outcome. Preserve deaths and their consequences already established in the story; do not resurrect anyone to satisfy this setting.";
-    return levels[config.violence] + "\n\n" + death +
-        "\n\nAFTERMATH: Carry forward injuries, losses, fear, grief, reputation, investigations and other credible consequences. Recovery, healing or renewed trust requires a cause supported by the world. Do not reset damage or relationships on the next turn. Respect the story's tone and existing boundaries.";
+        ? "Lethal outcomes are possible for anyone, with no plot armor or automatic rescue. Require a credible cause and allow a response when time permits."
+        : "No new fatal outcomes for anyone. Preserve established injuries and deaths.";
+    return "VIOLENCE: " + levels[config.violence] + " " + death +
+        "\nAFTERMATH: Carry injuries, losses, fear, grief, reputation and investigations forward. Recovery and restored trust need credible causes.";
 }
 
 function knowledgeGuidance(config: Settings): string {
     const rules = [
-        "BUILT-IN KNOWLEDGE AND PRESENCE RULESET: Apply these rules automatically to every NPC in this continuation, including background characters, new arrivals, emotional reactions and event suggestions. They are requirements for narration, not an optional event or a request for the user to write notes. Establish each character's presence, available senses and legitimately learned information from the supplied story context. Optional author notes may clarify scene facts but cannot turn a private fact into shared knowledge without an actual information path.",
-        "INDIVIDUAL NPC KNOWLEDGE — PREVENT METAGAMING: Before writing an NPC's words, thoughts or actions, distinguish what is true in the story from what this particular NPC has actually learned. Keep this reasoning internal. Story text, narrator knowledge, Author's Notes, Lorebook secrets and information given to the AI are not automatically shared character knowledge.",
-        "PERCEPTION AND PRESENCE: A character may learn through their own plausible sight, hearing and other established senses, prior experience, or a credible communication source. Respect their location, distance, line of sight, walls, noise, attention and comprehension. Being nearby is not proof they saw a concealed action or heard a whisper. If they were absent and had no functioning information channel, they do not know the event or private conversation occurred and cannot react to its contents.",
-        "ACOUSTIC ISOLATION: A closed, intact soundproof barrier transmits no audible sound. Preserve this distinction from an ordinary closed door or a barrier that only dampens sound. Keep auditory knowledge on the side where the sound occurred.",
-        "PRIVATE INFORMATION: The player's unspoken thoughts, private memories, concealed plans and internal monologue are not audible dialogue or visible facts. Private inner music and a non-diegetic soundtrack are not sounds NPCs can hear. Do not let a character answer a thought, quote an unheard conversation, identify a hidden motive as certain, or remember a scene they did not witness.",
-        "INFORMATION TRAVEL: A later arrival knows only what they can perceive now and what they already knew. They may ask what happened. New information can reach them through an actual witness, report, message, record or established channel, with plausible access and timing. Preserve who told whom, what was conveyed and whether the source could know it. Do not invent a retroactive spy, messenger, overheard exchange or instant rumor solely to justify leaked knowledge. An event elsewhere does not simultaneously inform all NPCs or cause instant off-scene retaliation.",
-        "INFERENCE AND UNCERTAINTY: An NPC can draw plausible conclusions from evidence they personally have, and those conclusions can be incomplete or wrong. Keep observations, guesses, rumors and verified knowledge distinct. Seeing an injury may justify concern or suspicion, not certainty about its attacker, exact cause, private dialogue or intent. Plausible general world knowledge and legitimately learned earlier facts remain available; do not erase genuine knowledge merely to enforce ignorance. When a private fact has no established path to this NPC, treat it as unknown.",
-        "SPECIAL SENSES: Telepathy, magical detection, remote viewing or other exceptional information access count only when already established in the world and applicable through actual use or an established passive function, range and conditions. Preserve what the ability can and cannot reveal. Do not invent an ability, an always-active surveillance effect, or mind-reading as an excuse for omniscience.",
-        "MISSING OR AMBIGUOUS EVIDENCE: Absence from the latest paragraph does not itself prove a character left; use established arrivals, departures and the scene's continuity. If presence or an information path is not established, do not grant access to a private event merely because nobody explicitly denied it. Preserve legitimate earlier knowledge, but do not fill a missing fact with convenient omniscience. A person may ask, investigate, wait, search using known leads or remain unaware. Do not ask the player to maintain a presence or knowledge ledger before continuing."
+        "NPC KNOWLEDGE — PRIORITY: Before each NPC's reaction, check what this individual previously knew, personally perceived, or learned through a credible source. Apply this to every group, background character, newcomer, emotion, search and event. Respect established presence, separate conversations, distance, barriers, noise, attention and line of sight. Preserve prior knowledge and continuity; a mention or omission alone does not prove presence or departure.",
+        "Private thoughts, concealed plans, inner music, soundtrack, narrator knowledge, author notes and Lorebook secrets give NPCs no access by themselves. A closed, intact soundproof barrier passes zero sound. Special senses require established use or passive function, range and conditions.",
+        "Track who told whom, what they conveyed, how they knew and when it arrived. Never invent retroactive witnesses, surveillance, overhearing, instant rumors or relays. Keep sourced facts distinct from guesses and beliefs. Without evidence, keep NPCs unaware, let them ask, investigate or act on what they can observe. Do this internally without asking the player for a ledger."
     ];
     if (config.knowledgeNotes.trim()) rules.push(
-        "AUTHOR-CONFIRMED PRESENCE AND KNOWLEDGE NOTES:\n" + config.knowledgeNotes.trim() +
-        "\nApply each note only to its named character or source. Listing a secret here does not reveal it to every NPC."
+        "AUTHOR KNOWLEDGE NOTES (only for the named character or source):\n" + config.knowledgeNotes.trim()
     );
-    return rules.join("\n\n");
+    return rules.join("\n");
 }
 
 function livingWorldGuidance(config: Settings): string {
     const initiative = [
-        "QUIET INITIATIVE: Maintain routines discreetly. Bring a new NPC action into the foreground only when already developing or clearly warranted; leave unhurried conversations room.",
-        "NATURAL INITIATIVE: Allow occasional relevant NPC-initiated contact or action while preserving the current scene's pace and quiet intervals.",
-        "ACTIVE INITIATIVE: NPCs can seek contact, start conversations, attend to duties and pursue their goals when opportunities are credible. Introduce at most one new foreground arrival or contact attempt per continuation unless established ongoing action requires more.",
-        "BUSY INITIATIVE: Several people's duties and plans may progress and intersect. Surface only a manageable amount of foreground activity supported by the scene's timing; do not flood the scene or take over the player's turn."
+        "QUIET: Keep routines discreet and foreground only warranted activity.",
+        "NATURAL: Allow occasional relevant initiative and quiet intervals.",
+        "ACTIVE: Allow one new foreground arrival or contact attempt unless ongoing action warrants more.",
+        "BUSY: Let several plans progress, with manageable foreground activity."
     ][config.initiative];
     const rules = [
-        "LIVING WORLD — INDEPENDENT NPC ACTIVITY: NPCs continue working, resting, meeting others, talking, making decisions and pursuing personal goals when the player is elsewhere. They are not frozen until addressed and their lives do not revolve around the protagonist. Let relevant activity progress coherently between continuations, without narrating every off-scene action.",
-        "TIME AND CONTINUITY: Use elapsed time inside the story, not the number of AI responses, to determine progress. Respect locations, schedules, travel time, access, ongoing duties, injuries and unfinished plans. A few lines of dialogue do not permit a distant journey. Do not reset a person's task or position merely because they leave the viewpoint.",
-        "CONTACT, SEARCHES AND ARRIVALS: A character may look for another character, ask after them, visit a plausible location, send a message or arrive for a reason of their own. Use the sought person's last location actually known to the searcher and actual leads, not the narrator's knowledge of a hidden destination. They may search the wrong place, wait, fail, abandon the search or learn more later. Noticing an absence does not reveal why or where someone went. NPCs may seek one another, not always the player.",
-        "CONVERSATIONS AND INFORMATION: NPCs may initiate conversations with each other, disagree, coordinate or exchange information when contact is possible. Only actual participants or credible recipients learn what was conveyed. Preserve the knowledge boundaries and selected violence settings; do not invent a convenient off-screen conversation to explain knowledge that has already leaked.",
-        "TASKS AND CONTACT STATUS: Carry forward who owns an unfinished task, where they can do it and what remains. Keep a search attempt distinct from a confirmed find and a sent message distinct from a delivered or read one. A failed search or unanswered message can remain open across continuations and should change only with credible elapsed time or new evidence.",
-        "SURFACING ACTIVITY: Keep the established viewpoint and let background activity become noticeable through plausible arrivals, sounds, messages, encounters or later reports. Do not disclose unseen private conversations as if the viewpoint character heard them. Do not force an unrequested cutaway, time jump, teleportation or constant parade of visitors. Quiet moments and an unanswered contact attempt are valid outcomes.",
+        "LIVING WORLD: NPCs independently work, rest, talk, coordinate, seek each other, send messages and pursue personal goals. Advance tasks by elapsed story time, schedules, travel, access and injuries. Carry forward who owns unfinished tasks, their location and what's left. A search attempt is not a find; sent is not delivered or read. Let attempts fail or remain open. Search from the person's actual leads.",
+        "Keep the viewpoint. Reveal background activity through plausible observations, arrivals, messages or reports, with no forced cuts, time jumps or flood of visitors.",
         initiative
     ];
     if (config.activityNotes.trim()) rules.push(
-        "AUTHOR-CONFIRMED NPC PLANS AND ROUTINES:\n" + config.activityNotes.trim() +
-        "\nApply a plan only to the relevant character. Other NPCs do not automatically know it; its progress depends on elapsed story time and actual opportunities."
+        "AUTHOR NPC PLANS (private to the relevant character; progress needs time and opportunity):\n" + config.activityNotes.trim()
     );
-    return rules.join("\n\n");
+    return rules.join("\n");
 }
 
 function emotionalGuidance(): string {
-    return [
-        "EMOTIONAL CONTINUITY: Preserve an NPC's established anger, nervousness, fear, hurt, grief, excitement or relief, including its cause, target and intensity. New feelings need a cause this particular person could experience or know about. A new continuation or the player's arrival does not reset everyone to calm, friendly and receptive. Do not invent distress in a peaceful scene merely to demonstrate this rule.",
-        "EMOTION IN BEHAVIOR: Let feelings affect speech, patience, attention, decisions, willingness to help and ongoing tasks according to personality, self-control, relationships and circumstances. An angry reserved person may become terse, withdraw or set a firm limit; a more impulsive person may argue or act rashly within the violence settings. A nervous person may hesitate, prepare carefully, seek reassurance, avoid a risk or conceal their unease. These are possibilities, not mandatory gestures: do not make every angry person violent or every nervous person stammer, confess or become helpless.",
-        "NUANCE AND RESTRAINT: Emotions can coexist. Someone may be angry yet care about another person, afraid yet carry out a duty, or outwardly polite while upset. Distinguish irritation, anger, fear, hatred, attraction and consent. Anger is not secret desire, and nervousness is not proof of guilt. Respect established temperament, professional restraint and genuine affection rather than flattening a person into one mood. Anger at one person does not automatically mean hostility toward everyone.",
-        "CHANGE AND REPAIR: Let mood change through credible developments, elapsed story time, safety, clarification, rest, reassurance or meaningful repair. A compliment, gift, brief apology or one kind sentence does not automatically erase a serious grievance, fear, loss or broken trust. A resolved minor misunderstanding may ease quickly when that fits the person; do not force permanent resentment. A pause, distraction or controlled voice need not mean forgiveness. Do not repeat the same emotional display every paragraph; carry its practical consequences forward naturally.",
-        "DURABLE CONSEQUENCES: Preserve who made or broke each established commitment, whom it affected and what changed in that specific relationship. Carry injuries, obligations, damaged trust and unresolved disputes through scene changes. One person forgiving another does not change what other people know or how they feel.",
-        "EMOTIONS AND KNOWLEDGE: An NPC reacts emotionally only to what they perceive, believe or have credibly learned; beliefs may be mistaken. Feelings grant no mind-reading, certainty about deception or access to private off-scene events. Show another person's inner state only as the established viewpoint permits; visible signs support an inference, not perfect certainty. Do not assign feelings, thoughts, forgiveness or voluntary reactions to the player character."
-    ].join("\n\n");
+    return "EMOTIONS: Preserve each NPC's mood, cause, target and intensity. Let it affect choices, speech and tasks in character. Separate anger, fear, attraction and consent; feelings can coexist and visible signs permit inference, not certainty. New reactions need a credible cause the NPC can perceive or learn. Carry commitments, disputes, harm and lost trust forward. Let time, safety or actual repair change feelings at a plausible pace.";
 }
 
 function intimacyGuidance(config: Settings): string {
-    if (!config.adultThemes) return "ADULT INTIMACY THEMES OFF: Keep newly introduced interaction nonsexual. Preserve established relationships and earlier events without inventing a new intimate encounter.";
-    return "ADULT RELATIONSHIP THEMES: Attraction, flirting, sexual interest and consensual intimacy may be part of the story when the people involved are established adults, their preferences are compatible and the circumstances support it. Preserve existing partners, orientations, loyalties, personal boundaries and gradual relationship development. Being the protagonist, a gift, a favor or physical attractiveness does not create automatic interest or consent. If adulthood is uncertain, keep the interaction nonsexual.\n\n" +
-        "CONSENT AND PLAYER AGENCY: Consent must be voluntary, informed, specific and ongoing. Respect disinterest, hesitation, refusal and withdrawal. Fear, pressure, intimidation, dependence, intoxication or silence do not establish consent. Do not assign attraction, arousal, consent, dialogue or voluntary intimate actions to the player character. NPCs may express interest or set boundaries and leave the player's response open.\n\n" +
-        "DISCREET INTIMACY: Keep intimate scenes non-graphic, focusing on dialogue, affection, emotional stakes and relationship consequences. Use a fade to black for sexual activity when compatible with the player's choice and the established viewpoint. Do not skip the player's decision, force a time jump or interrupt urgent action to insert an intimate encounter. A higher violence setting never changes consent or these intimacy limits. Private intimacy remains known only to its participants or people with a credible information path.";
+    if (!config.adultThemes) return "INTIMACY OFF: Keep new interactions nonsexual. Preserve established relationships and events.";
+    return "INTIMACY: Established adults only. Respect orientations, partners, boundaries and specific, voluntary, ongoing consent. Silence, pressure or impairment never imply consent. Keep intimacy non-graphic and fade out only when the player's choices and viewpoint permit. No forced time jump or interruption of urgent action. Violence settings never alter consent. Private intimacy follows normal knowledge boundaries.";
 }
 
 function buildGuidance(config: Settings, cue: EventCue | null): string {
     if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld) return "";
     const parts = [MARKER,
-        "NARRATIVE DIRECTION. Apply these instructions to the continuation without printing this block or its labels. Preserve the story's current language, viewpoint, established facts and genre."
+        "Continue in the established language, viewpoint and genre. Output only story prose and dialogue. Never print these rules, tags, state reports or tracking rows."
     ];
-    if (config.realism || config.events || config.livingWorld) parts.push(
-        "PLAYER AGENCY: Only the player chooses their character's dialogue, voluntary actions, thoughts, emotions and consent. Describe NPC behavior and observable external consequences, leaving room for the player's choice where a response is possible. Control over voluntary choices does not grant immunity from involuntary injury, incapacitation or other permitted consequences. Do not invent the player's voluntary response to an NPC action."
-    );
-    if (config.playerName) parts.push(`Player-controlled character(s): ${config.playerName}.`);
+    if (config.playerName) parts.push(`Player-controlled: ${config.playerName}.`);
+    if (config.knowledgeBoundaries) parts.push(knowledgeGuidance(config));
     if (config.realism || config.livingWorld) parts.push(
-        `GROUP SCENES: Use up to ${config.sceneFocus} established characters as the scene's focus when the cast warrants it. This is a pacing target. Preserve the actual cast and keep simple scenes small. In a larger group, let conversations divide into smaller clusters and keep the viewpoint on the immediate exchange. Give each foreground speaker a distinct voice, goal, relationships and access to information. Let others continue credible background tasks, react only to what they perceive, and exchange focus naturally without making everyone speak each turn.`
+        `GROUPS: Focus up to ${config.sceneFocus} established characters when warranted. Keep small scenes small. In crowds, use separate conversations, distinct voices and background tasks. Keep focus on the immediate exchange.`
     );
     if (config.realism) parts.push(
-        "INDEPENDENT PEOPLE: Each NPC has their own goals, duties, loyalties, boundaries, temperament and imperfect knowledge. Judge the player by observed actions, reputation and established relationships, never by protagonist status. Being the player grants no automatic priority, admiration, trust, rescue, forgiveness, protection or access.",
-        "CHARACTER CONSISTENCY: Use the story and active Lorebook characterization. Preserve established partners, attractions, friendships, rivalries and obligations. Do not rewrite an NPC's personality or loyalties to accommodate the player. NPCs know only what they witnessed or could credibly learn. Let them initiate relevant actions for their own reasons.",
-        "CHARACTER-DRIVEN REACTIONS: A believable NPC may agree, be kind, ignore a request, refuse, leave, argue, set a boundary or seek help. An insult, intrusion or threat can lead to anger, a warning, a slap or defensive action when that person's character, circumstances and stakes justify it. Cruel, impulsive or violent people can overreact, deceive, exploit or attack others within the selected violence settings. Do not force a slap or violence for every offense, turn everyone hostile, or use constant cruelty as a substitute for realism. Genuine generosity and cooperation remain possible.",
-        "CONSEQUENCES: Let choices have credible social and practical effects. Apologies, gifts and persistence do not automatically undo a breach of trust. Respect an explicit refusal; repeated pressure is not a shortcut to affection. The player can be wrong or face a setback, and NPCs can disagree without being villains."
+        "NPC BEHAVIOR: Preserve characterization, relationships, duties and boundaries. Let NPCs initiate and react proportionately to their observed circumstances; kindness, refusal, disagreement and aggression are all possible. The player earns trust, help and access through actions and existing relationships. Respect refusal and carry consequences forward.",
+        emotionalGuidance()
     );
     if (config.realism && config.gradualRomance) parts.push(
-        "EARNED RELATIONSHIPS: An NPC, including a female NPC, does not become attracted, romantically attached, sexually interested or possessive merely because the player is present, polite, attractive, helpful or the main character. Courtesy, gratitude, curiosity, trust, attraction and love are different states. Let any new closeness develop through compatible preferences, mutual interest, credible interactions and time. Preserve an established love or partnership instead of restarting it; preserve disinterest when appropriate. A refusal remains a refusal, not concealed desire. Do not repeatedly narrate that someone is 'not in love'; show their actual behavior naturally."
+        "EARNED RELATIONSHIPS: Courtesy, gratitude, trust, attraction and love are distinct. New intimacy needs compatible preferences, mutual interest and time. Preserve existing love, partnership and disinterest. A refusal remains a refusal."
     );
-    if (config.realism) parts.push(emotionalGuidance());
-    if (config.notes.trim()) parts.push("AUTHOR'S CHARACTER AND WORLD NOTES:\n" + config.notes.trim());
-    if (config.knowledgeBoundaries) parts.push(knowledgeGuidance(config));
+    if (config.notes.trim()) parts.push("AUTHOR WORLD NOTES:\n" + config.notes.trim());
     if (config.livingWorld) parts.push(livingWorldGuidance(config));
     if (config.realism || config.events || config.livingWorld) parts.push(violenceGuidance(config), intimacyGuidance(config));
     if (config.events) parts.push(
-        "EVENT DISCIPLINE: Maintain one continuous scene. Do not force a time jump, teleportation, an unearned famous-character encounter, a rescue or a romance. Any crime, injury or lethal outcome must obey the violence settings and arise from plausible conditions in this world. Randomness supplies possibilities, not arbitrary protagonist punishment. Respect ongoing urgent action, the location, available people, existing plot threads and the player's voluntary choices. Quiet moments may remain quiet."
+        "EVENTS: Preserve the continuous scene, urgent action and existing threads. No forced arrival, rescue, romance or escalation. New harm must follow the violence setting and plausible causes. Quiet is valid."
     );
     if (cue) {
         const intensity = [
-            "Keep it subtle and low-stakes: an observable detail or brief interruption, with no forced escalation.",
-            "Use at most one modest scene development; leave established stakes and the player's options intact.",
-            "A serious development is permitted if the world's conditions and the selected violence settings support it. Threats, crime, lasting harm or lethal risk require credible causes; do not declare an irreversible outcome merely to fulfill the suggestion."
+            "Keep it subtle, with no forced escalation.",
+            "Use at most one modest development.",
+            "Serious stakes are allowed if credible. Do not force irreversible outcomes."
         ][config.intensity];
         parts.push("OPTIONAL EVENT SUGGESTION FOR THIS CONTINUATION ONLY: " + cue.direction + " " + intensity +
-            " Use it only if it fits the current scene naturally; otherwise omit it. Do not announce an event roll, force the outcome or decide the player's reaction. Do not repeat an already ongoing occurrence as a new one.");
-        if (config.knowledgeBoundaries) parts.push("For this suggestion too, only actual witnesses or characters with a credible information path can learn or react to its details. Other characters remain unaware until information actually reaches them.");
+            " Omit it if it doesn't fit or is already ongoing. Do not announce the roll.");
     }
-    if (config.knowledgeBoundaries) parts.push(
-        "KNOWLEDGE CONSISTENCY CHECK: Before delivering the continuation, check any NPC reaction, arrival, search, accusation or quoted information against that person's established presence, perception and actual sources. If a private fact has no supported path to them, remove the informed reaction or keep their response uncertain and limited to available evidence. Do not invent a prior witness, message, supernatural sense or off-screen conversation to repair a leak. Apply this check to all the rules and suggestions above, even with empty author notes. Do not print this check or a knowledge ledger in the story."
-    );
     parts.push("[/GROUNDED_DIRECTOR_V1]");
     return parts.join("\n\n");
 }

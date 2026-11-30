@@ -4,14 +4,14 @@
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
 
-**Current release: 0.3.7-alpha.** See the [changelog](CHANGELOG.md).
+**Current release: 0.3.7-alpha.** The current download includes the shorter context instructions and the revised script export. See the [changelog](CHANGELOG.md).
 
 ## Install
 
 1. Download [Grounded 0.3.7-alpha](Grounded-NPC-Behavior-and-Events-v0.3.7-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
 2. In NovelAI, open **User Scripts → Import**. Choose **To This Story** for one story or **To My Account** for all stories.
-3. Enable Grounded and open its panel in the story editor. If upgrading, accept the update and keep one Grounded instance active in the story.
-4. If you need to paste the script into NovelAI's editor manually, use the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.7-alpha.js) in the **Code** tab.
+3. Enable Grounded and open its panel in the story editor. If NovelAI offers to update an existing copy, accept the update and keep one Grounded instance active in the story.
+4. If you already have 0.3.7-alpha and NovelAI does not offer an update, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.7-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.3.7-alpha` before saving. Look for `[Grounded 0.3.7-alpha] Ready.` in **Logs** after saving.
 
 Grounded is a native NovelAI script. It requires no browser companion, API key, or extra model calls.
 
@@ -39,10 +39,10 @@ The fallback that extracts names and activities is tuned for straightforward Eng
 
 | Model | Live Text Adventure checks |
 | --- | --- |
-| **Xialong** | Grounded 0.3.7-alpha was tested across three runs in an eight-NPC scene. No new bookkeeping rows appeared, the panel still showed eight characters, and the private code remained assigned to its recipient. Earlier builds also passed player-turn and soundproof-door checks. |
-| **GLM 4.6** | Earlier 0.3.x builds were tested live for player control, private knowledge, scene tracking, and soundproof isolation. The 0.3.7 output cleanup has been tested locally, with the latest live pass performed on Xialong. |
+| **Xialong** | Two live runs with the shorter prompt kept the secret code and left the player's dialogue and voluntary actions to the player. In one run, an NPC made an unsupported claim about who had access to the code. |
+| **GLM 4.6** | One live run with the same input kept the secret code and left the player's dialogue and voluntary actions to the player. |
 
-The 0.3.7 build passed 61 local checks covering script behavior, settings, history, tracking, NPC knowledge, and output cleanup.
+The eight-NPC tracker retained all eight characters. The new code used for the test did not appear in **Who knows what**. Grounded's visible instructions occupied about **985 tokens** in the live contexts when counted with the GLM-4.6 tokenizer. The NovelAI **User Script** count can also reflect model-specific system text. Long story notes and scene state can increase the context cost.
 
 ## License
 

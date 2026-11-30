@@ -1,8 +1,17 @@
 # Changelog
 
-## 0.3.7-alpha · First public release
+## 0.3.7-alpha
 
-### Added
+### Context and script export update
+
+- Shorten overlapping instructions while retaining per-character knowledge, sound isolation, player control, NPC initiative, and ongoing consequences.
+- In local GLM-4.6 tokenizer measurements, reduce the default context preview from 3,327 to 888 Grounded tokens and an eight-NPC fixture with a soundproof door from 3,958 to 1,201.
+- Package the import and Code-tab files as compact JavaScript with a line-comment license footer. The refreshed download keeps the existing script ID and version.
+- In three live runs of the compact build, the test code stayed private and the player kept control. One of the two Xialong runs inferred unsupported access to the code. The new code did not appear in the knowledge panel. The GLM 4.6 run showed no observed knowledge leak.
+
+### First public release
+
+#### Added
 
 - Story-scoped scene tracking for presence, conversation groups, ongoing activities, and NPC-specific knowledge with provenance.
 - A group-scene focus target of 2–12 characters, with eight by default, and a rotating NPC pair that can initiate an exchange or shared task.
@@ -10,7 +19,7 @@
 - Independent NPC tasks, searches, contact and messages, and 35 optional event templates.
 - Four world profiles, per-story pause, collapsible settings, and controls for event cadence, violence, and relationships.
 
-### Fixed
+#### Fixed
 
 - Keep scene bookkeeping out of the narrative. Grounded no longer requests state rows from the model, and recognizable older rows are excluded from the model's story context.
 - Update the controls affected by **Brutal realism** without rebuilding or closing the entire panel.
@@ -18,7 +27,7 @@
 - Keep private thoughts and conversations with their actual recipients and witnesses. Preserve full sound isolation for closed, intact soundproof barriers.
 - Reject pronouns and words such as “neither” as candidate NPC names when extracting characters from prose.
 
-### Verified
+#### Verified
 
 - 61 local checks passed.
 - Three live Xialong runs on 0.3.7-alpha produced clean continuations in an eight-NPC story. The tracker still showed eight characters and kept the private code scoped to its recipient.
