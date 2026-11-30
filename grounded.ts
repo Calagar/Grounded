@@ -5,6 +5,7 @@ const HISTORY_KEY = "grounded.history.v1";
 const SEED_KEY = "grounded.seed.v1";
 const MARKER = "[GROUNDED_DIRECTOR_V1]";
 const SCENE_KEY = "grounded.scene.v1";
+const CLOCK_KEY = "grounded.clock.v1";
 const SCENE_BEGIN = "[[GROUNDED_STATE]]";
 const SCENE_END = "[[/GROUNDED_STATE]]";
 const SCENE_REPORT_STARTS = [SCENE_BEGIN, "\nA|", "\nK|", "\nS|"];
@@ -48,6 +49,9 @@ type EventCue = { id: string; category: Category; title: string; direction: stri
 type Actor = { name: string; present: boolean; group: string; activity: string; knowledge: string[] };
 type Scene = { place: string; cast: Actor[]; focus: string[]; turn: number };
 type SceneStream = { tail: string; report: string; prose: string; collecting: boolean };
+type StoryTime = { date: string; day: number | null; minute: number | null; offset: number | null; zone: string; elapsed: number; period: string };
+type TimeRecord = { id: number; text: string; before: StoryTime; after: StoryTime };
+type StoryClock = { base: StoryTime; records: TimeRecord[] };
 type Run = {
     id: string;
     settings: Settings;
@@ -60,6 +64,7 @@ type Run = {
     scene: Scene | null;
     focus: string[];
     stream: SceneStream;
+    clock: StoryClock;
 };
 
 const DEFAULTS: Settings = {
@@ -118,6 +123,8 @@ const CUES: EventCue[] = [
 let settings: Settings = { ...DEFAULTS };
 let active: Run | null = null;
 let currentScene: Scene = { place: "", cast: [], focus: [], turn: 0 };
+let currentClock: StoryClock = { base: emptyStoryTime(), records: [] };
+const clockDraft = { date: "", time: "", offset: "", zone: "" };
 let skipFocus = false;
 let saveQueue: Promise<void> = Promise.resolve();
 
@@ -161,6 +168,190 @@ function sceneField(value: unknown, limit: number): string {
 
 function actorKey(name: string): string {
     return name.normalize("NFKC").toLowerCase();
+}
+
+function emptyStoryTime(): StoryTime {
+    return { date: "", day: null, minute: null, offset: null, zone: "", elapsed: 0, period: "" };
+}
+
+function validStoryDate(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const stamp = Date.parse(value + "T00:00:00Z");
+    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value;
+}
+
+function cleanStoryTime(value: any): StoryTime {
+    return {
+        date: typeof value?.date === "string" && validStoryDate(value.date) ? value.date : "",
+        day: Number.isInteger(value?.day) && value.day >= 1 && value.day <= 1000000 ? value.day : null,
+        minute: Number.isInteger(value?.minute) && value.minute >= 0 && value.minute < 1440 ? value.minute : null,
+        offset: Number.isInteger(value?.offset) && Math.abs(value.offset) <= 840 ? value.offset : null,
+        zone: sceneField(value?.zone, 60),
+        elapsed: typeof value?.elapsed === "number" && Number.isFinite(value.elapsed) && value.elapsed >= 0 ? value.elapsed : 0,
+        period: sceneField(value?.period, 30)
+    };
+}
+
+function cleanClock(value: any): StoryClock {
+    const records: TimeRecord[] = [];
+    for (const row of Array.isArray(value?.records) ? value.records.slice(-40) : []) {
+        if (!Number.isSafeInteger(row?.id) || typeof row.text !== "string") continue;
+        records.push({ id: row.id, text: row.text.slice(-12000), before: cleanStoryTime(row.before), after: cleanStoryTime(row.after) });
+    }
+    return { base: cleanStoryTime(value?.base), records };
+}
+
+function advanceStoryTime(value: StoryTime, minutes: number): StoryTime {
+    const next = { ...value, elapsed: value.elapsed + minutes };
+    if (value.minute === null) {
+        if (value.day !== null && minutes % 1440 === 0) next.day = value.day + minutes / 1440;
+        if (value.date && minutes % 1440 === 0) next.date = new Date(Date.parse(value.date + "T00:00:00Z") + minutes * 60000).toISOString().slice(0, 10);
+        return { ...next, period: minutes ? "" : value.period };
+    }
+    const total = value.minute + minutes;
+    next.minute = ((total % 1440) + 1440) % 1440;
+    next.period = "";
+    if (value.day !== null) next.day = value.day + Math.floor(total / 1440);
+    if (value.date) {
+        const stamp = Date.parse(value.date + "T00:00:00Z") + Math.floor(total / 1440) * 86400000;
+        next.date = new Date(stamp).toISOString().slice(0, 10);
+    }
+    return next;
+}
+
+function parseUtcOffset(value: string): number | null {
+    if (value === "Z") return 0;
+    const match = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(value.trim());
+    if (!match) return null;
+    const hours = Number(match[2]);
+    const minutes = Number(match[3] || 0);
+    if (hours > 14 || minutes > 59 || hours === 14 && minutes > 0) return null;
+    return (match[1] === "-" ? -1 : 1) * (hours * 60 + minutes);
+}
+
+function readTimeEvidence(value: StoryTime, prose: string): StoryTime {
+    let next = { ...value };
+    const numbers: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5,
+        six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, sixty: 60 };
+    // Advance only completed, explicit transitions at the start of narration.
+    // Dialogue, promises and estimates such as "it takes two hours" are ignored.
+    const transition = /^\s*(?:(?:after\s+)?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)\s+(minutes?|hours?|days?)\s+(?:later|pass(?:es|ed)?|have passed|had passed)|the next (morning|day|evening)|a moment later)\b/i.exec(prose);
+    if (transition?.[1]) {
+        const number = Number(transition[1]);
+        const amount = Number.isFinite(number) ? number : numbers[transition[1].toLowerCase()];
+        const scale = /^day/i.test(transition[2]) ? 1440 : /^hour/i.test(transition[2]) ? 60 : 1;
+        if (Number.isFinite(amount) && amount >= 0 && amount * scale <= 5256000) next = advanceStoryTime(next, Math.round(amount * scale));
+    } else if (transition?.[3]) {
+        next = advanceStoryTime(next, 1440);
+        next.minute = null;
+        next.period = transition[3].toLowerCase();
+    }
+    const heading = /^\s*\[([^\]\n]{1,500})\]/.exec(prose)?.[1];
+    if (!heading) return next;
+    const date = /\b\d{4}-\d{2}-\d{2}\b/.exec(heading)?.[0];
+    const day = /\bDay\s+(\d{1,6})\b/i.exec(heading);
+    const offsetText = /\b(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?\b/i.exec(heading)?.[0];
+    const time = /\b([01]?\d|2[0-3]):([0-5]\d)\s*(am|pm)?\b/i.exec(offsetText ? heading.replace(offsetText, "") : heading);
+    const offset = offsetText ? parseUtcOffset(offsetText) : null;
+    if (offset !== null && next.offset !== null && !time && !date) {
+        // Moving between zones changes the wall clock while preserving the instant.
+        const elapsed = next.elapsed;
+        next = advanceStoryTime(next, offset - next.offset);
+        next.elapsed = elapsed;
+    }
+    if (offset !== null) { next.offset = offset; next.zone = offsetText!; }
+    if (date && validStoryDate(date)) next.date = date;
+    if (day && Number(day[1]) >= 1) next.day = Number(day[1]);
+    if (time) {
+        let hour = Number(time[1]);
+        if (time[3] && (hour === 0 || hour > 12)) return next;
+        if (time[3]) hour = hour % 12 + (time[3].toLowerCase() === "pm" ? 12 : 0);
+        next.minute = hour * 60 + Number(time[2]);
+        next.period = "";
+    } else {
+        const period = /\b(early morning|late morning|morning|afternoon|evening|midnight|noon|night)\b/i.exec(heading)?.[1];
+        if (period) { next.period = period.toLowerCase(); next.minute = null; }
+    }
+    return next;
+}
+
+function replayClock(clock: StoryClock, sections: { sectionId: number; section: { text: string } }[]): StoryClock {
+    if (!sections.length) return clock;
+    const first = clock.records.find(row => row.id === sections[0].sectionId);
+    let time = first?.before ?? clock.records[clock.records.length - 1]?.after ?? clock.base;
+    const base = { ...time };
+    const records: TimeRecord[] = [];
+    for (const { sectionId, section } of sections) {
+        const text = section.text.slice(-12000);
+        const cached = clock.records.find(row => row.id === sectionId && row.text === text &&
+            JSON.stringify(row.before) === JSON.stringify(time));
+        const after = cached ? cached.after : readTimeEvidence(time, text);
+        records.push({ id: sectionId, text, before: { ...time }, after: { ...after } });
+        time = after;
+    }
+    return { base, records };
+}
+
+function storyClockTime(clock: StoryClock): StoryTime {
+    return clock.records[clock.records.length - 1]?.after ?? clock.base;
+}
+
+function formatStoryTime(time: StoryTime): string {
+    const hhmm = time.minute === null ? time.period || "Time unspecified"
+        : String(Math.floor(time.minute / 60)).padStart(2, "0") + ":" + String(time.minute % 60).padStart(2, "0");
+    const offset = time.offset === null ? "UTC offset unspecified"
+        : "UTC" + (time.offset < 0 ? "-" : "+") + String(Math.floor(Math.abs(time.offset) / 60)).padStart(2, "0") +
+            ":" + String(Math.abs(time.offset) % 60).padStart(2, "0");
+    return [time.date || (time.day === null ? "Date unspecified" : "Day " + time.day), hhmm, time.zone, offset].filter(Boolean).join(" · ");
+}
+
+async function scanStoryTime(clock: StoryClock): Promise<StoryClock> {
+    try {
+        const ids = await api.v1.document.sectionIds();
+        if (!ids.length) return clock;
+        if (!clock.records.length && ids.length > 40) {
+            const earlier = await api.v1.document.scan(undefined, { to: ids[ids.length - 41] });
+            let time = clock.base;
+            for (const { section } of earlier) {
+                if (typeof section.text === "string") time = readTimeEvidence(time, section.text.slice(-12000));
+            }
+            clock = { base: time, records: [] };
+        }
+        const rows = await api.v1.document.scan(undefined, { from: ids[Math.max(0, ids.length - 40)] });
+        const replayed = replayClock(clock, rows);
+        const records = replayed.records.slice(-40);
+        return { base: records[0]?.before ?? replayed.base, records };
+    } catch (error) {
+        api.v1.log("[Grounded] Story time unavailable: " + errorText(error));
+        return clock;
+    }
+}
+
+async function showStoryTime(clock: StoryClock): Promise<void> {
+    const time = storyClockTime(clock);
+    await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
+    await api.v1.tempStorage.set("grounded.elapsed-time", "Explicit elapsed time: " + time.elapsed + " minutes");
+}
+
+async function setStoryTime(): Promise<void> {
+    if (active) {
+        await showStatus("Wait for the current continuation to finish before changing the story clock.");
+        return;
+    }
+    const date = clockDraft.date.trim();
+    const wall = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clockDraft.time.trim());
+    const offset = clockDraft.offset.trim() ? parseUtcOffset(clockDraft.offset) : null;
+    if (date && !validStoryDate(date) || clockDraft.time.trim() && !wall || clockDraft.offset.trim() && offset === null) {
+        await showStatus("Use date YYYY-MM-DD, time HH:mm and offset such as +02:00.");
+        return;
+    }
+    const time: StoryTime = { date, day: null, minute: wall ? Number(wall[1]) * 60 + Number(wall[2]) : null,
+        offset, zone: sceneField(clockDraft.zone, 60), elapsed: 0, period: "" };
+    const observed = await scanStoryTime(currentClock);
+    currentClock = { base: time, records: observed.records.map(row => ({ ...row, before: { ...time }, after: { ...time } })) };
+    await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
+    await showStoryTime(currentClock);
+    await showStatus("Story time anchor saved for this point in history.");
 }
 
 function cleanScene(value: any): Scene {
@@ -601,6 +792,25 @@ function panelContent(): any[] {
         { type: "text", text: "{{temp:grounded.enabled}}" },
         { type: "text", text: "{{temp:grounded.status}}" },
         checkbox("paused", "Pause Grounded for this story"),
+        { type: "collapsibleSection", title: "Story time", initialCollapsed: false, content: [
+            { type: "text", text: "{{temp:grounded.story-time}}" },
+            { type: "text", text: "{{temp:grounded.elapsed-time}}" },
+            { type: "button", text: "Refresh story time", disabledWhileCallbackRunning: true, callback: async () => {
+                currentClock = await scanStoryTime(currentClock);
+                await showStoryTime(currentClock);
+            } },
+            { type: "text", text: "Reads explicit scene headers and elapsed-time transitions. A continuation alone does not advance the clock." },
+            { type: "collapsibleSection", title: "Set a time anchor", initialCollapsed: true, content: [
+                ...(["date", "time", "offset", "zone"] as const).map(key => ({
+                    type: "textInput", id: `grounded.clock.${key}`, label: {
+                        date: "Date · YYYY-MM-DD", time: "Local time · HH:mm", offset: "UTC offset · e.g. +02:00",
+                        zone: "Time zone or fictional region · label"
+                    }[key], initialValue: clockDraft[key], onChange: (value: string) => { clockDraft[key] = value; }
+                })),
+                { type: "text", text: "Set an explicit UTC offset for real or fictional zones. Adjust it when daylight saving changes." },
+                { type: "button", text: "Set story time", disabledWhileCallbackRunning: true, callback: setStoryTime }
+            ] }
+        ] },
         { type: "collapsibleSection", title: "Scene tracker", initialCollapsed: false, content: [
             { type: "text", text: "{{temp:grounded.scene-heading}}" },
             { type: "text", text: "{{temp:grounded.scene-focus}}" },
@@ -700,6 +910,7 @@ try {
     settings = cleanSettings(await api.v1.storyStorage.get(SETTINGS_KEY));
     const state = cleanHistory(await api.v1.historyStorage.get(HISTORY_KEY));
     currentScene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
+    currentClock = cleanClock(await api.v1.historyStorage.get(CLOCK_KEY));
     await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
     await showStatus("Ready. Settings are saved for this story.");
 } catch (error) {
@@ -709,9 +920,14 @@ try {
 }
 await showSettings();
 await showScene(currentScene);
+await showStoryTime(currentClock);
 await api.v1.ui.register([panelExtension()]);
 
 api.v1.hooks.register("onScriptsLoaded", async () => {
+    if (!settings.paused) {
+        currentClock = await scanStoryTime(currentClock);
+        await showStoryTime(currentClock);
+    }
     if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
         await refreshSceneTracker();
     }
@@ -747,9 +963,12 @@ api.v1.hooks.register("onGenerationRequested", async (params: any) => {
         api.v1.log("[Grounded] Event state unavailable: " + errorText(error));
     }
     const focus = scene && (config.realism || config.livingWorld) ? selectFocus(scene, config, skipFocus) : [];
+    let clock = currentClock;
+    try { clock = await scanStoryTime(cleanClock(await api.v1.historyStorage.get(CLOCK_KEY))); }
+    catch { clock = await scanStoryTime(currentClock); }
     const guidance = buildGuidance(config, cue);
     active = { id: params.continuityId, settings: config, state, cue, scene, focus, guidance,
-        stream: { tail: "", report: "", prose: "", collecting: false }, final: false, sawText: false, settled: false };
+        stream: { tail: "", report: "", prose: "", collecting: false }, final: false, sawText: false, settled: false, clock };
 });
 
 api.v1.hooks.register("onBeforeContextBuild", (params: any) => {
@@ -796,7 +1015,13 @@ api.v1.hooks.register("onContextBuilt", (params: any) => {
         message.role === "system" && String(message.content || "").includes(PLAYER_HANDOFF));
     const handoff = !handoffAlreadyPresent && (config.realism || config.events || config.livingWorld)
         ? playerHandoff() : "";
-    const addition = [guidanceAlreadyPresent ? "" : content, sceneHint, acousticHint, handoff].filter(Boolean).join("\n\n");
+    const clock = run?.clock ?? currentClock;
+    const timeHint = "[GROUNDED_STORY_TIME]\n" + formatStoryTime(storyClockTime(clock)) +
+        "\nPreserve story time, time zone, travel duration and date order. Advance only for established elapsed time or an explicit scene transition, never just because a new reply begins. Convert local times through their UTC offsets. Unspecified dates or offsets stay unknown. A time-zone change alone does not consume time. No invented time jump; leave the player's next choice open.\n[/GROUNDED_STORY_TIME]";
+    const timeAlreadyPresent = messages.some((message: any) => message.role === "system" &&
+        String(message.content || "").includes("[GROUNDED_STORY_TIME]"));
+    const addition = [guidanceAlreadyPresent ? "" : content, sceneHint, acousticHint, handoff,
+        timeAlreadyPresent ? "" : timeHint].filter(Boolean).join("\n\n");
     if (!addition) {
         if (messages.some((message: any, index: number) => message.content !== params.messages[index].content)) return { messages };
         return;
@@ -826,6 +1051,13 @@ api.v1.hooks.register("onGenerationEnd", async (params: any) => {
     if (!run.final || !run.sawText) {
         await showStatus("No completed response detected; the event interval was not advanced.");
         return;
+    }
+    try {
+        currentClock = await scanStoryTime(run.clock);
+        await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
+        await showStoryTime(currentClock);
+    } catch (error) {
+        api.v1.log("[Grounded] Could not save story time: " + errorText(error));
     }
     if (run.scene) {
         const updated = readSceneReport(run.scene, run.stream.report, run.stream.prose, run.settings.knowledgeBoundaries);
@@ -865,6 +1097,8 @@ api.v1.hooks.register("onHistoryNavigated", async () => {
     try {
         const state = cleanHistory(await api.v1.historyStorage.get(HISTORY_KEY));
         currentScene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
+        currentClock = await scanStoryTime(cleanClock(await api.v1.historyStorage.get(CLOCK_KEY)));
+        await showStoryTime(currentClock);
         skipFocus = false;
         await showScene(currentScene);
         if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {

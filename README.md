@@ -26,6 +26,17 @@ Grounded is a native NovelAI script. It requires no browser companion, API key, 
 | **Character continuity** | Guidance carries established emotions, relationships, injuries, obligations, and consequences forward from the supplied story context. NPCs act on their own motives and information. |
 | **Player control** | The user supplies the player character's dialogue and voluntary choices. Grounded directs the model to stop the narrative when the next decision belongs to the player. |
 | **Story-specific controls** | Choose Quiet, Balanced, Active, or Busy, pause Grounded for one story, or expand the detailed settings. The panel includes event pacing, violence and consequences, relationship options, and optional context notes. |
+| **Story time** | Track explicit dates, local times, numbered story days and elapsed-time transitions. Set a manual time anchor and UTC offset, refresh from the story, and keep the clock aligned with history. |
+
+## Story time and time zones
+
+Open **Grounded → Story time** to see the current date or story day, local time and UTC offset. **Refresh story time** rereads the story. The clock advances when a supported transition establishes elapsed time.
+
+Supported examples include a scene header such as `[Location: Depot | 2026-12-31 | 23:50 UTC+02:00]`, a transition such as `Twenty minutes later, Mira returns.`, and a fictional header such as `[Festival | Day 2 | Morning]`. Refreshing the same text keeps the elapsed time stable. Changing only the offset, for example `[Time zone: UTC-05:00]`, converts the local time while preserving the instant.
+
+To supply or correct the time, open **Set a time anchor**, enter the date as **YYYY-MM-DD**, local time as **HH:mm** and an offset such as **+02:00**, then press **Set story time**. A region name can be recorded as a label. Enter the appropriate offset when daylight saving changes. Region labels such as **America/New_York** do not calculate daylight saving automatically.
+
+Unknown dates and times stay unspecified until the story or a manual anchor establishes them. Time parsing supports explicit English transitions and numeric headers; other phrasing can require a manual correction. The clock adds a short continuity instruction to the generation context. The new panel and script startup were checked in NovelAI, and the calendar calculations were tested locally.
 
 ## How tracking works
 

@@ -2,6 +2,14 @@
 
 ## 0.3.7-alpha
 
+### Story time update
+
+- Add a **Story time** panel for local time, date, numbered story days and explicit elapsed minutes.
+- Read supported scene headers and English time transitions. Handle midnight, year changes and explicit UTC-offset changes.
+- Add manual time anchors and a refresh button. Preserve history-aware state, and avoid counting a transition twice on refresh.
+- Keep region names as labels and support explicit UTC offsets. Daylight-saving offsets require manual adjustment.
+- Verify calendar calculations, edited transitions, repeated refresh and undo locally, and confirm script startup and panel controls in NovelAI.
+
 ### Scene tracker fix
 
 - Populate a previously empty tracker from the recent story after scripts load, when starting a normal continuation and when restoring history with no saved cast.
