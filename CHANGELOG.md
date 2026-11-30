@@ -2,6 +2,13 @@
 
 ## 0.3.7-alpha
 
+### Scene tracker fix
+
+- Populate a previously empty tracker from the recent story after scripts load, when starting a normal continuation and when restoring history with no saved cast.
+- Add **Refresh scene tracker** to read the current story on demand.
+- Recognize common past-tense actions, named visible reactions and interjections such as “Shion, however, takes a step.”
+- Verify fresh eight-character detection locally and three named characters in the live user's scene, with no extra generations.
+
 ### Context and script export update
 
 - Shorten overlapping instructions while retaining per-character knowledge, sound isolation, player control, NPC initiative, and ongoing consequences.

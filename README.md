@@ -31,6 +31,8 @@ Grounded is a native NovelAI script. It requires no browser companion, API key, 
 
 Grounded reads the available narrative and looks for explicit evidence about named characters, actions, and information paths. It stores the resulting scene and event progression with the story's history, so undo and retry can return to earlier state. It adds the current scene, a possible NPC focus, and perception rules to the model's context for the next normal continuation.
 
+When a story has no stored cast, Grounded reads its recent text after loading to populate the tracker. **Refresh scene tracker** reads the recent text again without generating. Recognition includes past-tense actions, visible reactions and short interjections between a name and its action. In a live check, refreshing recognized Benimaru, Rimuru and Shion in the current scene, with activities and an NPC focus pair.
+
 Version 0.3.7 keeps this bookkeeping in the panel. The model is asked to write prose and dialogue only. Recognizable bookkeeping from earlier builds is filtered from the model's context when scene tracking is active.
 
 The fallback that extracts names and activities is tuned for straightforward English prose. Group size is a pacing target, and subtle or off-screen facts can be missed if the available text does not establish them. The model still writes the story, so review important decisions and knowledge boundaries as you play.

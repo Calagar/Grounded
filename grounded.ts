@@ -8,11 +8,13 @@ const SCENE_KEY = "grounded.scene.v1";
 const SCENE_BEGIN = "[[GROUNDED_STATE]]";
 const SCENE_END = "[[/GROUNDED_STATE]]";
 const SCENE_REPORT_STARTS = [SCENE_BEGIN, "\nA|", "\nK|", "\nS|"];
+const RECENT_SCENE_CHARS = 12000;
 const PLAYER_HANDOFF = "[GROUNDED_PLAYER_HANDOFF]";
 const ACOUSTIC_BOUNDARY = "[GROUNDED_ACOUSTIC_BOUNDARY]";
 const NON_ACTOR_WORDS = new Set([
     "you", "the", "she", "they", "he", "it", "we", "someone", "anyone", "nobody", "everyone",
-    "one", "later", "then", "meanwhile", "neither", "either", "both", "other", "each", "another"
+    "one", "later", "then", "meanwhile", "neither", "either", "both", "other", "each", "another",
+    "i", "his", "her", "their", "your", "this", "that", "here", "there"
 ]);
 
 type Category = "environment" | "social" | "opportunity" | "complication" | "crime";
@@ -221,12 +223,16 @@ function readSceneReport(scene: Scene, report: string, prose: string, trackKnowl
 }
 
 function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
-    const recent = prose.slice(-12000);
+    const recent = prose.slice(-RECENT_SCENE_CHARS);
     const cast = new Map(scene.cast.map(actor => [actorKey(actor.name), { ...actor, knowledge: [...actor.knowledge] }]));
     const player = new Set(config.playerName.split(/[,;]/).map(name => actorKey(name.trim())));
-    const namePattern = "\\p{Lu}[\\p{Ll}\\p{M}'’’-]{1,24}";
-    const actionPattern = "asks?|answers?|says?|tells?|whispers?|replies?|greets?|calls?|checks?|counts?|scans?|secures?|adjusts?|repairs?|sorts?|waits?|looks?|steps?|go(?:es)?|leaves?|returns?|moves?|walks?|nods?|holds?|takes?|picks?|brings?|knocks?|tests?|sets?|opens?|closes?|fetches?|carries";
-    const actorAction = new RegExp(`(?:^|[^\\p{L}])(${namePattern})(?:\\s+and\\s+(${namePattern}))?\\s+(${actionPattern})\\b`, "gu");
+    const namePattern = "\\p{Lu}(?:[\\p{Ll}\\p{M}-]|['’](?!s\\b)){1,24}";
+    const actionPattern = [
+        "(?:ask|answer|whisper|greet|call|check|count|scan|secure|adjust|repair|sort|wait|look|step|return|move|walk|pick|knock|test|open|close|fetch|approach|watch|turn|arrive|smile|pause|flinch|speak|stand|raise|lean)(?:s|es|ed|d)?",
+        "said|says?|told|tells?|repl(?:ies|ied)|go(?:es)?|went|leaves?|left|nod(?:s|ded)?|holds?|held|takes?|took|brings?|brought|sets?|carr(?:ies|ied)|stepped|scanned|spoke|stood|sat|sits?|enter(?:s|ed)?|glares?|stares?|stared"
+    ].join("|");
+    const actorAction = new RegExp(`(?:^|[^\\p{L}])(${namePattern})(?:\\s+and\\s+(${namePattern}))?(?:,\\s*(?:however|meanwhile|too|instead),)?\\s+(${actionPattern})\\b`, "gu");
+    const visibleReaction = new RegExp(`(?:^|[^\\p{L}])(${namePattern})['’]s\\s+((?:eyes|gaze|brow|expression|face|hands|shoulders|head|speech)\\s+[^.!?;"“\\n]{1,70})`, "gu");
     const neighbor = new RegExp(`^([^.!?]{0,48}?)\\b(?:to|beside|with)\\s+(${namePattern})(?=[^\\p{L}]|$)`, "u");
     const getActor = (name: string | undefined): Actor | undefined => {
         if (!name) return;
@@ -244,9 +250,9 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
         const after = recent.slice((match.index ?? 0) + match[0].length);
         const actor = getActor(name);
         if (!actor) continue;
-        const leaves = /^leaves?$/.test(action) && /^\s*(?:(?:the|this)\s+(?:hall|room|scene|museum)\b|[.!?]|$)/i.test(after)
-            || /^steps?$/.test(action) && /^\s+out(?:side)?\b/i.test(after);
-        const enters = /^returns?$/.test(action);
+        const leaves = /^(?:leaves?|left)$/.test(action) && /^\s*(?:(?:the|this)\s+(?:hall|room|scene|museum)\b|[.!?]|$)/i.test(after)
+            || /^(?:steps?|stepped)$/.test(action) && /^\s+out(?:side)?\b/i.test(after);
+        const enters = /^(?:returns?|returned|arrives?|arrived|enters?|entered)$/.test(action);
         if (leaves) {
             actor.present = false;
             actor.group = "";
@@ -254,7 +260,7 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
             actor.present = true;
         }
         const task = after.split(/[.!?;"“\n]/, 1)[0].split(/,|\b(?:and|while|but|beside|with|to)\b/, 1)[0].trim();
-        if (!/^(?:tells?|whispers?|says?|answers?|replies?)$/.test(action)) {
+        if (!/^(?:tells?|told|whispers?|whispered|says?|said|answers?|answered|repl(?:ies|ied))$/.test(action)) {
             actor.activity = sceneField(`${action}${task ? ` ${task}` : ""}`, 100);
         }
         const other = getActor(companion || (actor.present ? neighbor.exec(after)?.[2] : undefined));
@@ -263,6 +269,10 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
             actor.group = group;
             other.group = group;
         }
+    }
+    for (const [, name, reaction] of recent.matchAll(visibleReaction)) {
+        const actor = getActor(name);
+        if (actor?.present && !actor.activity) actor.activity = sceneField(reaction, 100);
     }
     if (config.knowledgeBoundaries) {
         const explicit = new RegExp(`(${namePattern}) (?:tells?|whispers? to) (${namePattern})(?:, and only \\2,)?(?:\\s+the private code ([A-Z][A-Z ]{2,35})\\b|\\s*,?\\s*["“]([^"”\\n]{3,75})["”])`, "gu");
@@ -274,6 +284,22 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
         }
     }
     return { ...scene, cast: [...cast.values()] };
+}
+
+async function readSceneFromDocument(scene: Scene, config: Settings): Promise<Scene> {
+    try {
+        const ids = await api.v1.document.sectionIds();
+        if (!ids.length) return scene;
+        const sections = await api.v1.document.scan(undefined, { from: ids[Math.max(0, ids.length - 40)] });
+        let prose = "";
+        for (const { section } of sections) {
+            if (typeof section.text === "string") prose = `${prose}\n${section.text.slice(-RECENT_SCENE_CHARS)}`.slice(-RECENT_SCENE_CHARS);
+        }
+        return readSceneProse(scene, omitOldBookkeeping(prose), config);
+    } catch (error) {
+        api.v1.log("[Grounded] Could not read the current scene: " + errorText(error));
+        return scene;
+    }
 }
 
 function selectFocus(scene: Scene, config: Settings, skip = false): string[] {
@@ -506,11 +532,20 @@ async function showScene(scene: Scene, focus = scene.focus): Promise<void> {
         `${actor.name} · ${actor.present ? "present" : "away"}` +
         (actor.group ? ` · ${actor.group}` : "") + (actor.activity ? ` · ${actor.activity}` : "")
     );
-    await api.v1.tempStorage.set("grounded.scene-cast", lines.join("\n") || "Grounded will check the cast after a normal continuation.");
+    await api.v1.tempStorage.set("grounded.scene-cast", lines.join("\n") || "No named NPC actions found in the recent story. Use Refresh scene tracker after adding or continuing a scene.");
     const facts = scene.cast.filter(actor => actor.knowledge.length)
         .map(actor => `${actor.name}: ${actor.knowledge.join("; ")}`);
     await api.v1.tempStorage.set("grounded.scene-knowledge", facts.join("\n") || "No directly evidenced facts tracked yet.");
     await api.v1.tempStorage.set("grounded.scene-focus", focus.length ? `NPC focus: ${focus.join(" ↔ ")}` : "NPC focus: inferred from the current scene.");
+}
+
+async function refreshSceneTracker(): Promise<void> {
+    const snapshot = currentScene;
+    const scene = await readSceneFromDocument(snapshot, settings);
+    if (snapshot !== currentScene) return;
+    currentScene = scene;
+    await showScene(scene, selectFocus(scene, settings, skipFocus));
+    await showStatus(scene.cast.length ? "Scene tracker refreshed from the recent story." : "No named NPC actions found in the recent story.");
 }
 
 function saveSettings(patch: Partial<Settings>, redraw = false): Promise<void> {
@@ -570,6 +605,7 @@ function panelContent(): any[] {
             { type: "text", text: "{{temp:grounded.scene-heading}}" },
             { type: "text", text: "{{temp:grounded.scene-focus}}" },
             { type: "text", text: "{{temp:grounded.scene-cast}}", style: { whiteSpace: "pre-wrap" } },
+            { type: "button", text: "Refresh scene tracker", disabledWhileCallbackRunning: true, callback: refreshSceneTracker },
             { type: "button", text: "Change next NPC focus", callback: async () => {
                 skipFocus = !skipFocus;
                 await showScene(currentScene, selectFocus(currentScene, settings, skipFocus));
@@ -675,6 +711,12 @@ await showSettings();
 await showScene(currentScene);
 await api.v1.ui.register([panelExtension()]);
 
+api.v1.hooks.register("onScriptsLoaded", async () => {
+    if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
+        await refreshSceneTracker();
+    }
+});
+
 api.v1.hooks.register("onGenerationRequested", async (params: any) => {
     // Leave edits, toolbox operations and other scripts' background generations alone.
     if (params.inlineGeneration || params.toolboxMode || params.scriptInitiated) return;
@@ -689,6 +731,7 @@ api.v1.hooks.register("onGenerationRequested", async (params: any) => {
         state = cleanHistory(await api.v1.historyStorage.get(HISTORY_KEY));
         if (config.realism || config.livingWorld || config.knowledgeBoundaries) {
             scene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
+            if (!scene.cast.length) scene = await readSceneFromDocument(scene, config);
         }
         if (config.events) {
             let seed = await api.v1.storyStorage.get(SEED_KEY);
@@ -824,6 +867,9 @@ api.v1.hooks.register("onHistoryNavigated", async () => {
         currentScene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
         skipFocus = false;
         await showScene(currentScene);
+        if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
+            await refreshSceneTracker();
+        }
         await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
         await showStatus("Event interval follows the restored story history.");
     } catch (error) { api.v1.log("[Grounded] History refresh failed: " + errorText(error)); }
