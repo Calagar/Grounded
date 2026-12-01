@@ -2,6 +2,13 @@
 
 ## 0.3.7-alpha
 
+### Streaming, player boundary and tracker controls
+
+- Preserve each incoming response part and the matching token metadata when filtering internal state reports. Ordinary text parts are passed through, including names split across parts such as “J” and “ohn”.
+- Include the configured player name in the final player-control instruction, exclude it from the NPC tracker and focus, and keep the player boundary active in knowledge-only configurations.
+- Save refreshed tracker data and add **Clear scene tracker**. Clearing persists at the current history point and prevents older story text from immediately repopulating the tracker. New continuations can build a fresh cast.
+- Verify output-array offsets, token metadata, partial-marker flushing, tracker rebuild and clear/reload with local regression checks. The stronger player instruction still depends on the generation model following it.
+
 ### Story time update
 
 - Add a **Story time** panel for local time, date, numbered story days and explicit elapsed minutes.

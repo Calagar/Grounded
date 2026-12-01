@@ -42,7 +42,11 @@ Unknown dates and times stay unspecified until the story or a manual anchor esta
 
 Grounded reads the available narrative and looks for explicit evidence about named characters, actions, and information paths. It stores the resulting scene and event progression with the story's history, so undo and retry can return to earlier state. It adds the current scene, a possible NPC focus, and perception rules to the model's context for the next normal continuation.
 
-When a story has no stored cast, Grounded reads its recent text after loading to populate the tracker. **Refresh scene tracker** reads the recent text again without generating. Recognition includes past-tense actions, visible reactions and short interjections between a name and its action. In a live check, refreshing recognized Benimaru, Rimuru and Shion in the current scene, with activities and an NPC focus pair.
+When a story has no stored cast, Grounded reads its recent text after loading to populate the tracker. **Refresh scene tracker** rebuilds and saves the tracker from the recent text without generating. **Clear scene tracker** empties the cast, groups, focus and recorded knowledge for this point in story history. After clearing, new continuations rebuild the cast. Use Refresh to reread the existing story explicitly. Both controls wait until generation finishes.
+
+Enter the player character's name under **Detailed settings → Character & world notes → Player-controlled character name(s)**. Separate multiple names with commas or semicolons. Grounded excludes those names from the NPC tracker and focus pairs, and repeats the named player boundary at the end of its context instructions.
+
+Recognition includes past-tense actions, full names, visible reactions and short interjections between a name and its action. In a live check of the earlier tracker fix, refreshing recognized Benimaru, Rimuru and Shion in the current scene, with activities and an NPC focus pair.
 
 Version 0.3.7 keeps this bookkeeping in the panel. The model is asked to write prose and dialogue only. Recognizable bookkeeping from earlier builds is filtered from the model's context when scene tracking is active.
 

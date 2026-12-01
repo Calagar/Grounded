@@ -14,12 +14,6 @@ const SCENE_KEY = "grounded.scene.v1";
 const CLOCK_KEY = "grounded.clock.v1";
 const SCENE_BEGIN = "[[GROUNDED_STATE]]";
 const SCENE_END = "[[/GROUNDED_STATE]]";
-const SCENE_REPORT_STARTS = [
-    SCENE_BEGIN,
-    "\nA|",
-    "\nK|",
-    "\nS|"
-];
 const RECENT_SCENE_CHARS = 12000;
 const PLAYER_HANDOFF = "[GROUNDED_PLAYER_HANDOFF]";
 const ACOUSTIC_BOUNDARY = "[GROUNDED_ACOUSTIC_BOUNDARY]";
@@ -411,6 +405,13 @@ function sceneField(value, limit) {
 function actorKey(name) {
     return name.normalize("NFKC").toLowerCase();
 }
+function playerKeys(config) {
+    const names = config.playerName.split(/[,;]/).map((name)=>actorKey(name.trim())).filter(Boolean);
+    return new Set(names.flatMap((name)=>[
+            name,
+            name.split(/\s+/)[0]
+        ]));
+}
 function emptyStoryTime() {
     return {
         date: "",
@@ -687,7 +688,8 @@ function cleanScene(value) {
             ...cast.values()
         ],
         focus: Array.isArray(value?.focus) ? value.focus.map((name)=>sceneField(name, 60)).filter(Boolean).slice(0, 2) : [],
-        turn: integer(value?.turn, 0, 0, 1000000000)
+        turn: integer(value?.turn, 0, 0, 1000000000),
+        skipBootstrap: value?.skipBootstrap === true
     };
 }
 function readSceneReport(scene, report, prose, trackKnowledge) {
@@ -752,7 +754,8 @@ function readSceneReport(scene, report, prose, trackKnowledge) {
 }
 function readSceneProse(scene, prose, config) {
     const recent = prose.slice(-RECENT_SCENE_CHARS);
-    const cast = new Map(scene.cast.map((actor)=>[
+    const player = playerKeys(config);
+    const cast = new Map(scene.cast.filter((actor)=>!player.has(actorKey(actor.name))).map((actor)=>[
             actorKey(actor.name),
             {
                 ...actor,
@@ -761,8 +764,8 @@ function readSceneProse(scene, prose, config) {
                 ]
             }
         ]));
-    const player = new Set(config.playerName.split(/[,;]/).map((name)=>actorKey(name.trim())));
-    const namePattern = "\\p{Lu}(?:[\\p{Ll}\\p{M}-]|['’](?!s\\b)){1,24}";
+    const word = "\\p{Lu}(?:[\\p{Ll}\\p{M}-]|['’](?!s\\b)){1,24}";
+    const namePattern = word + "(?:\\s+" + word + "){0,2}";
     const actionPattern = [
         "(?:ask|answer|whisper|greet|call|check|count|scan|secure|adjust|repair|sort|wait|look|step|return|move|walk|pick|knock|test|open|close|fetch|approach|watch|turn|arrive|smile|pause|flinch|speak|stand|raise|lean)(?:s|es|ed|d)?",
         "said|says?|told|tells?|repl(?:ies|ied)|go(?:es)?|went|leaves?|left|nod(?:s|ded)?|holds?|held|takes?|took|brings?|brought|sets?|carr(?:ies|ied)|stepped|scanned|spoke|stood|sat|sits?|enter(?:s|ed)?|glares?|stares?|stared"
@@ -857,7 +860,7 @@ async function readSceneFromDocument(scene, config) {
     }
 }
 function selectFocus(scene, config, skip = false) {
-    const player = new Set(config.playerName.split(/[,;]/).map((name)=>actorKey(name.trim())));
+    const player = playerKeys(config);
     const present = scene.cast.filter((actor)=>actor.present && !player.has(actorKey(actor.name)));
     const pairs = [];
     for (const [index, actor] of present.entries()){
@@ -877,7 +880,7 @@ function selectFocus(scene, config, skip = false) {
     return choices.length ? choices[(scene.turn + Number(skip)) % choices.length].map((actor)=>actor.name) : [];
 }
 function sceneGuidance(scene, config, focus) {
-    const rows = scene.cast.map((actor)=>`${actor.name} (${actor.present ? "present" : "away"})` + (actor.group ? ` · talking group: ${actor.group}` : "") + (actor.activity ? ` · activity: ${actor.activity}` : "") + (config.knowledgeBoundaries && actor.knowledge.length ? ` · this NPC learned: ${actor.knowledge.join("; ")}` : ""));
+    const rows = scene.cast.filter((actor)=>!playerKeys(config).has(actorKey(actor.name))).map((actor)=>`${actor.name} (${actor.present ? "present" : "away"})` + (actor.group ? ` · talking group: ${actor.group}` : "") + (actor.activity ? ` · activity: ${actor.activity}` : "") + (config.knowledgeBoundaries && actor.knowledge.length ? ` · this NPC learned: ${actor.knowledge.join("; ")}` : ""));
     return [
         "[GROUNDED_SCENE_STATE]",
         scene.place ? `Last tracked location: ${scene.place}. Defer to newer evidence.` : "Use established location and cast.",
@@ -891,10 +894,12 @@ function sceneGuidance(scene, config, focus) {
         "[/GROUNDED_SCENE_STATE]"
     ].join("\n");
 }
-function playerHandoff() {
+function playerHandoff(config) {
     return [
         PLAYER_HANDOFF,
+        config.playerName ? `PLAYER ONLY: ${config.playerName}. Every name listed here is controlled by the user, including in third-person narration.` : "The user's player character is controlled by the user.",
         "The latest user input is the complete player turn. Add no player speech, voluntary movement, thoughts, feelings, motives or consent. Keep their position unless the user moves or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm. Stop at the next meaningful player choice.",
+        "After an NPC question, request or offer, leave the player's answer unwritten. Do not narrate a nod, glance, smile, following someone, reaching for an item or any other unprovided player response. Keep decisions open even when they seem obvious.",
         "[/GROUNDED_PLAYER_HANDOFF]"
     ].join("\n");
 }
@@ -919,19 +924,16 @@ function separateSceneReport(stream, text, final) {
     }
     const combined = stream.tail + text;
     stream.tail = "";
-    const start = SCENE_REPORT_STARTS.map((marker)=>({
-            marker,
-            index: combined.indexOf(marker)
-        })).filter((match)=>match.index >= 0).sort((a, b)=>a.index - b.index)[0];
-    if (start) {
+    const start = combined.indexOf(SCENE_BEGIN);
+    if (start >= 0) {
         stream.collecting = true;
-        const offset = start.index + (start.marker === SCENE_BEGIN ? SCENE_BEGIN.length : 1);
+        const offset = start + SCENE_BEGIN.length;
         stream.report = combined.slice(offset, offset + 6500);
-        return combined.slice(0, start.index).trimEnd();
+        return combined.slice(0, start).trimEnd();
     }
     if (final) return combined;
     for(let length = Math.min(SCENE_BEGIN.length - 1, combined.length); length > 0; length--){
-        if (SCENE_REPORT_STARTS.some((marker)=>length < marker.length && combined.endsWith(marker.slice(0, length)))) {
+        if (length < SCENE_BEGIN.length && combined.endsWith(SCENE_BEGIN.slice(0, length))) {
             stream.tail = combined.slice(-length);
             return combined.slice(0, -length);
         }
@@ -1051,6 +1053,12 @@ async function showSettings() {
     await api.v1.tempStorage.set("grounded.violence-settings", `${violence} violence · New lethal outcomes: ${settings.lethal && settings.violence >= 2 ? "allowed" : "off"}`);
 }
 async function showScene(scene, focus = scene.focus) {
+    const player = playerKeys(settings);
+    scene = {
+        ...scene,
+        cast: scene.cast.filter((actor)=>!player.has(actorKey(actor.name)))
+    };
+    focus = focus.filter((name)=>!player.has(actorKey(name)));
     const present = scene.cast.filter((actor)=>actor.present);
     await api.v1.tempStorage.set("grounded.scene-heading", scene.cast.length ? `${scene.place || "Current scene"} · ${present.length} present` : "No tracked scene yet.");
     const lines = scene.cast.map((actor)=>`${actor.name} · ${actor.present ? "present" : "away"}` + (actor.group ? ` · ${actor.group}` : "") + (actor.activity ? ` · ${actor.activity}` : ""));
@@ -1060,12 +1068,50 @@ async function showScene(scene, focus = scene.focus) {
     await api.v1.tempStorage.set("grounded.scene-focus", focus.length ? `NPC focus: ${focus.join(" ↔ ")}` : "NPC focus: inferred from the current scene.");
 }
 async function refreshSceneTracker() {
+    if (active) {
+        await showStatus("Wait for the continuation to finish before refreshing the scene tracker.");
+        return;
+    }
     const snapshot = currentScene;
-    const scene = await readSceneFromDocument(snapshot, settings);
+    const scene = await readSceneFromDocument({
+        place: "",
+        cast: [],
+        focus: [],
+        turn: snapshot.turn
+    }, settings);
     if (snapshot !== currentScene) return;
+    try {
+        await api.v1.historyStorage.set(SCENE_KEY, scene);
+    } catch (error) {
+        await showStatus("Could not save the refreshed tracker: " + errorText(error));
+        return;
+    }
     currentScene = scene;
     await showScene(scene, selectFocus(scene, settings, skipFocus));
     await showStatus(scene.cast.length ? "Scene tracker refreshed from the recent story." : "No named NPC actions found in the recent story.");
+}
+async function clearSceneTracker() {
+    if (active) {
+        await showStatus("Wait for the continuation to finish before clearing the scene tracker.");
+        return;
+    }
+    const scene = {
+        place: "",
+        cast: [],
+        focus: [],
+        turn: 0,
+        skipBootstrap: true
+    };
+    try {
+        await api.v1.historyStorage.set(SCENE_KEY, scene);
+    } catch (error) {
+        await showStatus("Could not clear the scene tracker: " + errorText(error));
+        return;
+    }
+    currentScene = scene;
+    skipFocus = false;
+    await showScene(scene);
+    await showStatus("Scene tracker cleared. New continuations will rebuild it. Refresh rereads the recent story.");
 }
 function saveSettings(patch, redraw = false) {
     settings = cleanSettings({
@@ -1246,6 +1292,12 @@ function panelContent() {
                     text: "Refresh scene tracker",
                     disabledWhileCallbackRunning: true,
                     callback: refreshSceneTracker
+                },
+                {
+                    type: "button",
+                    text: "Clear scene tracker",
+                    disabledWhileCallbackRunning: true,
+                    callback: clearSceneTracker
                 },
                 {
                     type: "button",
@@ -1545,8 +1597,9 @@ api.v1.hooks.register("onScriptsLoaded", async ()=>{
         currentClock = await scanStoryTime(currentClock);
         await showStoryTime(currentClock);
     }
-    if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
-        await refreshSceneTracker();
+    if (!settings.paused && !currentScene.cast.length && !currentScene.skipBootstrap && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
+        currentScene = await readSceneFromDocument(currentScene, settings);
+        await showScene(currentScene);
     }
 });
 api.v1.hooks.register("onGenerationRequested", async (params)=>{
@@ -1564,7 +1617,7 @@ api.v1.hooks.register("onGenerationRequested", async (params)=>{
         state = cleanHistory(await api.v1.historyStorage.get(HISTORY_KEY));
         if (config.realism || config.livingWorld || config.knowledgeBoundaries) {
             scene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
-            if (!scene.cast.length) scene = await readSceneFromDocument(scene, config);
+            if (!scene.cast.length && !scene.skipBootstrap) scene = await readSceneFromDocument(scene, config);
         }
         if (config.events) {
             let seed = await api.v1.storyStorage.get(SEED_KEY);
@@ -1633,7 +1686,7 @@ api.v1.hooks.register("onContextBuilt", (params)=>{
     const prose = messages.filter((message)=>message.role !== "system" && typeof message.content === "string").slice(-12).map((message)=>message.content).join("\n").slice(-16000);
     let sceneHint = "";
     if (run?.scene) {
-        if (!run.scene.place && run.scene.cast.length < run.settings.sceneFocus) {
+        if (!run.scene.skipBootstrap && !run.scene.place && run.scene.cast.length < run.settings.sceneFocus) {
             run.scene = readSceneProse(run.scene, prose, run.settings);
         }
         if (run.settings.realism || run.settings.livingWorld) run.focus = selectFocus(run.scene, run.settings, skipFocus);
@@ -1644,7 +1697,7 @@ api.v1.hooks.register("onContextBuilt", (params)=>{
     const acousticAlreadyPresent = params.messages.some((message)=>message.role === "system" && String(message.content || "").includes(ACOUSTIC_BOUNDARY));
     const acousticHint = config.knowledgeBoundaries && !acousticAlreadyPresent ? acousticBoundaryGuidance(prose) : "";
     const handoffAlreadyPresent = params.messages.some((message)=>message.role === "system" && String(message.content || "").includes(PLAYER_HANDOFF));
-    const handoff = !handoffAlreadyPresent && (config.realism || config.events || config.livingWorld) ? playerHandoff() : "";
+    const handoff = !handoffAlreadyPresent ? playerHandoff(config) : "";
     const clock = run?.clock ?? currentClock;
     const timeHint = "[GROUNDED_STORY_TIME]\n" + formatStoryTime(storyClockTime(clock)) + "\nPreserve story time, time zone, travel duration and date order. Advance only for established elapsed time or an explicit scene transition, never just because a new reply begins. Convert local times through their UTC offsets. Unspecified dates or offsets stay unknown. A time-zone change alone does not consume time. No invented time jump; leave the player's next choice open.\n[/GROUNDED_STORY_TIME]";
     const timeAlreadyPresent = messages.some((message)=>message.role === "system" && String(message.content || "").includes("[GROUNDED_STORY_TIME]"));
@@ -1652,8 +1705,8 @@ api.v1.hooks.register("onContextBuilt", (params)=>{
         guidanceAlreadyPresent ? "" : content,
         sceneHint,
         acousticHint,
-        handoff,
-        timeAlreadyPresent ? "" : timeHint
+        timeAlreadyPresent ? "" : timeHint,
+        handoff
     ].filter(Boolean).join("\n\n");
     if (!addition) {
         if (messages.some((message, index)=>message.content !== params.messages[index].content)) return {
@@ -1676,71 +1729,84 @@ api.v1.hooks.register("onResponse", (params)=>{
     const chunks = Array.isArray(params.text) ? params.text : [
         params.text
     ];
-    const text = chunks.filter((chunk)=>typeof chunk === "string").join("");
-    const prose = active.scene ? omitOldBookkeeping(separateSceneReport(active.stream, text, params.final === true)) : text;
+    const output = chunks.map((chunk, index)=>{
+        const text = typeof chunk === "string" ? chunk : "";
+        return active.scene ? omitOldBookkeeping(separateSceneReport(active.stream, text, params.final === true && index === chunks.length - 1)) : text;
+    });
+    if (!chunks.length && params.final && active.stream.tail) {
+        output.push(separateSceneReport(active.stream, "", true));
+    }
+    const prose = output.join("");
     active.stream.prose = (active.stream.prose + prose).slice(-20000);
     active.sawText ||= !!prose.trim();
     if (params.final) active.final = true;
-    if (prose !== text) return {
-        text: prose ? [
-            prose
-        ] : []
-    };
+    if (output.some((text, index)=>text !== chunks[index])) {
+        const result = {
+            text: output,
+            seenData: output.length
+        };
+        if (Array.isArray(params.tokenIds)) result.tokenIds = output.map((text, index)=>text === chunks[index] ? params.tokenIds[index] ?? [] : []);
+        if (Array.isArray(params.logprobs)) result.logprobs = output.map((text, index)=>text === chunks[index] ? params.logprobs[index] ?? [] : []);
+        return result;
+    }
 });
 api.v1.hooks.register("onGenerationEnd", async (params)=>{
     const run = active;
     if (!run || run.id !== params.continuityId || run.settled) return;
     run.settled = true;
-    active = null;
-    if (!run.final || !run.sawText) {
-        await showStatus("No completed response detected; the event interval was not advanced.");
-        return;
-    }
     try {
-        currentClock = await scanStoryTime(run.clock);
-        await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
-        await showStoryTime(currentClock);
-    } catch (error) {
-        api.v1.log("[Grounded] Could not save story time: " + errorText(error));
-    }
-    if (run.scene) {
-        const updated = readSceneReport(run.scene, run.stream.report, run.stream.prose, run.settings.knowledgeBoundaries);
-        const fallback = updated ?? readSceneProse(run.scene, run.stream.prose, run.settings);
-        const scene = {
-            ...fallback,
-            focus: run.focus,
-            turn: run.scene.turn + 1
+        if (!run.final || !run.sawText) {
+            await showStatus("No completed response detected; the event interval was not advanced.");
+            return;
+        }
+        try {
+            currentClock = await scanStoryTime(run.clock);
+            await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
+            await showStoryTime(currentClock);
+        } catch (error) {
+            api.v1.log("[Grounded] Could not save story time: " + errorText(error));
+        }
+        if (run.scene) {
+            const updated = readSceneReport(run.scene, run.stream.report, run.stream.prose, run.settings.knowledgeBoundaries);
+            const fallback = updated ?? readSceneProse(run.scene, run.stream.prose, run.settings);
+            const scene = {
+                ...fallback,
+                focus: run.focus,
+                turn: run.scene.turn + 1
+            };
+            try {
+                await api.v1.historyStorage.set(SCENE_KEY, scene);
+                currentScene = scene;
+                skipFocus = false;
+                await showScene(scene);
+                await showStatus(updated ? "Scene state updated." : scene.cast.length ? "Scene state inferred from visible story text." : "No complete scene update received. Previous state kept.");
+            } catch (error) {
+                api.v1.log("[Grounded] Scene state unavailable: " + errorText(error));
+            }
+        }
+        if (!run.settings.events) return;
+        const state = {
+            turn: run.state.turn + 1,
+            quiet: run.cue ? 0 : run.state.quiet + 1,
+            recent: run.cue ? [
+                ...run.state.recent,
+                run.cue.id
+            ].slice(-3) : [
+                ...run.state.recent
+            ],
+            lastCue: run.cue?.title || run.state.lastCue
         };
         try {
-            await api.v1.historyStorage.set(SCENE_KEY, scene);
-            currentScene = scene;
-            skipFocus = false;
-            await showScene(scene);
-            await showStatus(updated ? "Scene state updated." : scene.cast.length ? "Scene state inferred from visible story text." : "No complete scene update received. Previous state kept.");
+            await api.v1.historyStorage.set(HISTORY_KEY, state);
+            await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
+            if (run.cue) await showStatus("Event suggestion supplied. Its use depends on the scene.");
+            else if (!run.scene) await showStatus("Behavior guidance active.");
         } catch (error) {
-            api.v1.log("[Grounded] Scene state unavailable: " + errorText(error));
+            api.v1.log("[Grounded] Event interval could not be saved: " + errorText(error));
+            await showStatus("The response completed, but the event interval could not be saved.");
         }
-    }
-    if (!run.settings.events) return;
-    const state = {
-        turn: run.state.turn + 1,
-        quiet: run.cue ? 0 : run.state.quiet + 1,
-        recent: run.cue ? [
-            ...run.state.recent,
-            run.cue.id
-        ].slice(-3) : [
-            ...run.state.recent
-        ],
-        lastCue: run.cue?.title || run.state.lastCue
-    };
-    try {
-        await api.v1.historyStorage.set(HISTORY_KEY, state);
-        await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
-        if (run.cue) await showStatus("Event suggestion supplied. Its use depends on the scene.");
-        else if (!run.scene) await showStatus("Behavior guidance active.");
-    } catch (error) {
-        api.v1.log("[Grounded] Event interval could not be saved: " + errorText(error));
-        await showStatus("The response completed, but the event interval could not be saved.");
+    } finally{
+        if (active === run) active = null;
     }
 });
 api.v1.hooks.register("onHistoryNavigated", async ()=>{
@@ -1752,8 +1818,9 @@ api.v1.hooks.register("onHistoryNavigated", async ()=>{
         await showStoryTime(currentClock);
         skipFocus = false;
         await showScene(currentScene);
-        if (!settings.paused && !currentScene.cast.length && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
-            await refreshSceneTracker();
+        if (!settings.paused && !currentScene.cast.length && !currentScene.skipBootstrap && (settings.realism || settings.livingWorld || settings.knowledgeBoundaries)) {
+            currentScene = await readSceneFromDocument(currentScene, settings);
+            await showScene(currentScene);
         }
         await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
         await showStatus("Event interval follows the restored story history.");
