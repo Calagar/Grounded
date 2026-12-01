@@ -4,6 +4,8 @@
 
 Publish the recent fixes under a distinct version so installed copies can be identified and updated. The script ID and saved settings keys are unchanged.
 
+Remove the superseded 0.3.7 download files from the default branch. The previous files remain available in Git history.
+
 ### Streaming, player boundary and tracker controls
 
 - Preserve each incoming response part and the matching token metadata when filtering internal state reports. Ordinary text parts are passed through, including names split across parts such as “J” and “ohn”.
