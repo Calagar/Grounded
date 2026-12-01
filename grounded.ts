@@ -1,4 +1,4 @@
-const VERSION = "0.3.7-alpha";
+const VERSION = "0.3.8-alpha";
 const PANEL = "grounded.panel";
 const SETTINGS_KEY = "grounded.settings.v1";
 const HISTORY_KEY = "grounded.history.v1";

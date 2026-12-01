@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.7-alpha
+## 0.3.8-alpha
+
+Publish the recent fixes under a distinct version so installed copies can be identified and updated. The script ID and saved settings keys are unchanged.
 
 ### Streaming, player boundary and tracker controls
 
@@ -10,6 +12,8 @@
 - Exclude sentence words such as “No” and “Nothing” from inferred NPC names so phrases such as “No knock” cannot occupy a cast slot. Existing entries are removed when the tracker reloads or refreshes.
 - In three live continuations in an eight-NPC story (two GLM 4.6 and one Xialong), names stayed intact, the test code remained private, and no new voluntary player actions or dialogue were added. Verify clear/reload persistence and manual refresh in the NovelAI interface. Correct a false “No” cast entry found during the test without additional generations.
 - Verify output-array offsets, token metadata, partial-marker flushing, tracker rebuild and clear/reload with local regression checks. The stronger player instruction still depends on the generation model following it.
+
+## 0.3.7-alpha
 
 ### Story time update
 

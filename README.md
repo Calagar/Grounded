@@ -4,14 +4,14 @@
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
 
-**Current release: 0.3.7-alpha.** The current download includes the shorter context instructions and the revised script export. See the [changelog](CHANGELOG.md).
+**Current release: 0.3.8-alpha.** This bugfix release addresses split names during streaming, strengthens the named player boundary, adds a persistent tracker reset, and excludes false NPC names such as “No”. See the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Download [Grounded 0.3.7-alpha](Grounded-NPC-Behavior-and-Events-v0.3.7-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
+1. Download [Grounded 0.3.8-alpha](Grounded-NPC-Behavior-and-Events-v0.3.8-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
 2. In NovelAI, open **User Scripts → Import**. Choose **To This Story** for one story or **To My Account** for all stories.
 3. Enable Grounded and open its panel in the story editor. If NovelAI offers to update an existing copy, accept the update and keep one Grounded instance active in the story.
-4. If you already have 0.3.7-alpha and NovelAI does not offer an update, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.7-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.3.7-alpha` before saving. Look for `[Grounded 0.3.7-alpha] Ready.` in **Logs** after saving.
+4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.8-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.3.8-alpha` before saving. Also set **Info → Version** to **0.3.8-alpha**. Look for `[Grounded 0.3.8-alpha] Ready.` in **Logs** after saving.
 
 Grounded is a native NovelAI script. It requires no browser companion, API key, or extra model calls.
 
@@ -48,7 +48,7 @@ Enter the player character's name under **Detailed settings → Character & worl
 
 Recognition includes past-tense actions, full names, visible reactions and short interjections between a name and its action. In a live check of the earlier tracker fix, refreshing recognized Benimaru, Rimuru and Shion in the current scene, with activities and an NPC focus pair.
 
-Version 0.3.7 keeps this bookkeeping in the panel. The model is asked to write prose and dialogue only. Recognizable bookkeeping from earlier builds is filtered from the model's context when scene tracking is active.
+Grounded keeps this bookkeeping in the panel. The model is asked to write prose and dialogue only. Recognizable bookkeeping from earlier builds is filtered from the model's context when scene tracking is active.
 
 The fallback that extracts names and activities is tuned for straightforward English prose. Group size is a pacing target, and subtle or off-screen facts can be missed if the available text does not establish them. The model still writes the story, so review important decisions and knowledge boundaries as you play.
 
