@@ -1,12 +1,14 @@
 <img src="assets/grounded-logo.png" width="128" height="128" alt="Grounded logo">
 
-# Grounded for NovelAI
+# Grounded 0.3.9 for NovelAI
+
+**PUBLIC STABLE VERSION: 0.3.9-alpha**
+
+This README describes the public 0.3.9-alpha build. The download files below contain that version.
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
 
-**Current stable release: 0.3.9-alpha.** This update adds calendar-aware month and year jumps, explicit elapsed-time context, and a clock rebuild control. It includes the streaming, player-boundary and scene tracker fixes from 0.3.8-alpha. See the [changelog](CHANGELOG.md).
-
-Only approved stable builds are published here. Experimental work is kept outside the public download tree.
+Grounded 0.3.9-alpha includes NPC scene guidance, individual knowledge boundaries, player-control instructions, optional world events, and story time with calendar-aware month/year jumps. See the [0.3.9 changelog](CHANGELOG.md).
 
 ## Install
 
