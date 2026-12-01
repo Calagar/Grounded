@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0-alpha
+
+- Add an opt-in, story-local **POI map & places** panel that accepts arbitrary Unicode names and free-text place types across fantasy, modern, science-fiction and other settings.
+- Discover explicit Location/Place/POI/Route headers and eligible authored Lorebook place entries. Keep authored entries unchanged. Never infer a route from a scene change alone.
+- Add searchable place buttons, connected-place inspection, editable aliases, parent, notes, status, hidden flags and named knowledge scopes. Add one-way/two-way routes, access conditions and descriptive travel costs, including fictional units.
+- Keep map selection and destination pins separate from movement, story edits and the story clock. Retain the current scene from the source narrative or an explicit author override. Record supported last-observed NPC evidence without claiming live positions.
+- Exclude hidden map data from automatic context. Supply only a short current-place reference and eligible nearby facts scoped to named active characters; never paste the whole map into context.
+- Rebuild automatic records on reload, history navigation and normal continuation boundaries. Persist manual map definitions separately, with 12-step map edit undo/redo, stable rename aliases, removal and restoration controls.
+- Add optional, permission-controlled **Grounded Places** Lorebook export. Managed records remain disabled for automatic activation; removed sources become inactive records and retain stable IDs for restoration.
+- Add local runtime checks for genre/Unicode independence, explicit connections, privacy, observations, UI callbacks, rename/history persistence, story isolation, authored-entry preservation and map-only context. No additional generation calls are introduced.
+- In a separate NovelAI test window, verify a mixed-setting map, populated place/route editors, stable rename connections and aliases, destination pins, map edit undo/redo, actual disabled Lorebook archives, automatic source removal/restoration through story Undo/Redo, and persistence after page reload. No model generations are used for these interface checks.
+
 ## 0.4.0-alpha
 
 - Add an opt-in **NPC Lorebook archive** with stable, per-character state entries in its own category. Preserve authored profiles.

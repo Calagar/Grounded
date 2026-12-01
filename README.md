@@ -4,14 +4,14 @@
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
 
-**Current release: 0.4.0-alpha.** This update adds an optional persistent NPC Lorebook archive, up to 12 active NPCs with additional tracked characters stored separately, and history-aware state synchronization. See the [changelog](CHANGELOG.md).
+**Current release: 0.5.0-alpha.** This update adds an optional, story-independent POI map with editable places, explicit routes, private knowledge boundaries and storage-only Lorebook export. The NPC archive, 12-person focus and story clock remain available. See the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Download [Grounded 0.4.0-alpha](Grounded-NPC-Behavior-and-Events-v0.4.0-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
+1. Download [Grounded 0.5.0-alpha](https://raw.githubusercontent.com/Calagar/Grounded/main/Grounded-NPC-Behavior-and-Events-v0.5.0-alpha.naiscript). Save the complete file, then import it.
 2. In NovelAI, open **User Scripts → Import**. Choose **To This Story** for one story or **To My Account** for all stories.
 3. Enable Grounded and open its panel in the story editor. If NovelAI offers to update an existing copy, accept the update and keep one Grounded instance active in the story.
-4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.4.0-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.4.0-alpha` before saving. Also set **Info → Version** to **0.4.0-alpha**. Look for `[Grounded 0.4.0-alpha] Ready.` in **Logs** after saving.
+4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.5.0-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.5.0-alpha` before saving. Also set **Info → Version** to **0.5.0-alpha**. Look for `[Grounded 0.5.0-alpha] Ready.` in **Logs** after saving.
 
 Grounded is a native NovelAI script. It requires no browser companion, API key, or extra model calls.
 
@@ -27,6 +27,42 @@ Grounded is a native NovelAI script. It requires no browser companion, API key, 
 | **Player control** | The user supplies the player character's dialogue and voluntary choices. Grounded directs the model to stop the narrative when the next decision belongs to the player. |
 | **Story-specific controls** | Choose Quiet, Balanced, Active, or Busy, pause Grounded for one story, or expand the detailed settings. The panel includes event pacing, violence and consequences, relationship options, and optional context notes. |
 | **Story time** | Track explicit dates, local times, numbered story days and elapsed-time transitions. Set a manual time anchor and UTC offset, refresh from the story, and keep the clock aligned with history. |
+| **POI map & places** | Build a schematic network of locations and explicit connections. Inspect, search, add, rename, hide and remove places; record access conditions and descriptive travel costs; optionally archive managed place records in the Lorebook. |
+
+## POI map: works across story settings
+
+Open **Grounded → POI map & places → Enable POI map**. It is off by default and enabled separately for each story. The same system accepts a café, dungeon, spaceship, school, city, planet or dream world. Names can use any language or script, and **POI type** is a free-text field. No real-world map, API key, fixed world setting or geographic coordinates are required.
+
+The panel is an interactive **schematic place network**: select a place to inspect its card and connected routes, or use **Inspect** beside a connection. Search narrows the place buttons. It does not infer a geographically accurate picture from prose. **Pin destination** is an author planning aid; selecting or pinning a place does not move anyone, trigger travel, advance the clock or rewrite the story. **Set current reference** supplies an explicit author correction; **Use story location** returns to the latest supported scene header.
+
+Automatic discovery reads these explicit headers from the current narrative:
+
+```text
+[Location: Glass Keep]
+[Place: Café du Port]
+[POI: Orbital Dock | type: space station | parent: Outer Ring | status: restricted]
+[Route: Glass Keep -> Moon Gate | direction: east | travel: three bells | access: sealed | known to: Mira]
+[Route: Café du Port <-> Old Harbor | travel: 12 minutes | known to: Alex]
+[POI: Hidden Archive | hidden: true | notes: Author-only information]
+```
+
+**Location/Place** establishes the current scene reference. **POI** declares a place without moving the scene. **Route** declares a connection: `->` or `→` is one-way; `<->` or `↔` is two-way. Successive scene headers alone never prove a connection. Travel costs are kept as descriptive text, including fictional units, without adding time or calculating a route. Existing authored entries in a **Locations**, **Places** or **POI** Lorebook category, or entries explicitly marked `Type: location` and related supported place types, can also seed the map without being modified.
+
+For stories without these headers, or with another narrative language or format, use **Add or edit POI** and **Add or edit route**. Automatic discovery does not interpret every possible prose style. Manual place names, aliases, parent names, custom types, status, notes, access conditions and travel descriptions work independently of the genre. Renaming a place retains its identity and adds its old name as an alias, keeping existing connections intact. **New POI form** and **New route form** clear the respective editor.
+
+The map is an **author view**. Hidden places and routes are excluded from automatic map context, even when **Show hidden POIs and routes** displays them in the panel. Non-hidden place details and nearby route facts are supplied only when **knowledge belongs to** names an active tracked NPC or the configured player; the instruction keeps the named knowledge scope. A blank knowledge field does not grant route knowledge to everyone. At most six nearby eligible routes and a short place detail are added to context; the complete map is not pasted into every continuation. Existing narrative or authored Lorebook context can still contain facts independently of the map, and model compliance remains dependent on the model.
+
+**Last observed in narrative** shows supported named NPC evidence at a place; it is not live positioning or proof that the NPC remains there. NPC observation parsing uses the existing English narrative tracker.
+
+**Sync POI map** rereads the current narrative and eligible Lorebook sources. Synchronization also runs on reload, history navigation, before normal continuations and after completed continuations. After manual story edits, press Sync or continue normally. Story Undo/Redo removes and restores automatic records from the current source text. Manual map definitions are separate author data with their own **Undo map edit / Redo map edit** history (12 edits). **Remove POI / Remove route** suppresses that map item; **Restore removed map items** clears these suppressions. **Pause POI map** pauses synchronization and context guidance while retaining data.
+
+**Map history & Lorebook → Enable POI Lorebook export** requests `lorebookEdit` and writes only Grounded-owned records in **Grounded Places**. These entries are **disabled** with forced activation off: they store author data without automatically loading the entire map or private information. Authored entries are preserved. Missing source places become inactive managed records, and return with the same IDs when restored. The source narrative and story-local map edits remain authoritative; editing an exported archive does not edit the map. **Pause POI Lorebook export** stops these writes.
+
+Per story, the map retains up to 512 places and 1,024 automatically declared routes, with up to 256 manual place definitions and 512 manual route overrides. These are storage limits, not a model capacity promise. Only 24 matching place buttons are shown at once; use Search for larger maps.
+
+## Development checks
+
+With Node.js 24 or newer, run `node build.mjs` to regenerate the complete import and editor files. Run `node tests/regression.mjs`, `node tests/clock.test.mjs` and `node tests/poi.test.mjs` for the local runtime, calendar and map checks. They do not call a generation model.
 
 ## NPC Lorebook archive
 

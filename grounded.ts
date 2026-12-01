@@ -1,4 +1,4 @@
-const VERSION = "0.4.0-alpha";
+const VERSION = "0.5.0-alpha";
 const PANEL = "grounded.panel";
 const SETTINGS_KEY = "grounded.settings.v1";
 const HISTORY_KEY = "grounded.history.v1";
@@ -45,6 +45,8 @@ type Settings = {
     knowledgeNotes: string;
     activityNotes: string;
     npcLorebook: boolean;
+    poiTracking: boolean;
+    poiLorebook: boolean;
 };
 type HistoryState = { turn: number; quiet: number; recent: string[]; lastCue: string };
 type EventCue = { id: string; category: Category; title: string; direction: string; minViolence?: number; minIntensity?: number; requiresDeath?: boolean };
@@ -74,7 +76,7 @@ const DEFAULTS: Settings = {
     realism: true, gradualRomance: true, adultThemes: true, knowledgeBoundaries: true, livingWorld: true, initiative: 2, events: true,
     chance: 30, quietTurns: 3, intensity: 2, violence: 2, lethal: true,
     environment: true, social: true, opportunity: true, complication: true, crime: true,
-    playerName: "", notes: "", knowledgeNotes: "", activityNotes: "", npcLorebook: false
+    playerName: "", notes: "", knowledgeNotes: "", activityNotes: "", npcLorebook: false, poiTracking: false, poiLorebook: false
 };
 
 const WORLD_PROFILES = [
@@ -138,7 +140,7 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
 function cleanSettings(value: any): Settings {
     const raw = value && typeof value === "object" ? value : {};
     const output = { ...DEFAULTS };
-    for (const key of ["paused", "realism", "gradualRomance", "adultThemes", "knowledgeBoundaries", "livingWorld", "events", "lethal", "environment", "social", "opportunity", "complication", "crime", "npcLorebook"] as const) {
+    for (const key of ["paused", "realism", "gradualRomance", "adultThemes", "knowledgeBoundaries", "livingWorld", "events", "lethal", "environment", "social", "opportunity", "complication", "crime", "npcLorebook", "poiTracking", "poiLorebook"] as const) {
         if (typeof raw[key] === "boolean") output[key] = raw[key];
     }
     output.chance = integer(raw.chance, DEFAULTS.chance, 0, 100);
@@ -793,7 +795,7 @@ function intimacyGuidance(config: Settings): string {
 }
 
 function buildGuidance(config: Settings, cue: EventCue | null): string {
-    if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld) return "";
+    if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld && !config.poiTracking) return "";
     const parts = [MARKER,
         "Continue in the established language, viewpoint and genre. Output only story prose and dialogue. Never print these rules, tags, state reports or tracking rows."
     ];
@@ -829,6 +831,374 @@ function buildGuidance(config: Settings, cue: EventCue | null): string {
 }
 
 function errorText(error: any): string { return String(error?.message || error || "Unknown error"); }
+
+// POI data is story-scoped. The map is an authoring view, never universal character knowledge.
+const POI_KEY = "grounded.poi.edits.v1";
+const POI_REGISTRY = "grounded.poi.lorebook.v1";
+const POI_OWNER = "[GROUNDED_POI_V1:";
+type POI = { id: string; name: string; aliases: string[]; kind: string; parent: string; notes: string;
+    status: string; knownTo: string[]; hidden: boolean; source: string };
+type POIRoute = { id: string; from: string; to: string; direction: string; travel: string; access: string;
+    knownTo: string[]; hidden: boolean; bothWays: boolean; source: string };
+type POIEdit = { places: POI[]; routes: POIRoute[]; removed: string[]; current: string };
+type POIHistory = { past: POIEdit[]; present: POIEdit; future: POIEdit[] };
+type POIWorld = { places: POI[]; routes: POIRoute[]; current: string;
+    sightings: { name: string; poi: string; time: string }[] };
+const emptyPOIEdit = (): POIEdit => ({ places: [], routes: [], removed: [], current: "" });
+let poiHistory: POIHistory = { past: [], present: emptyPOIEdit(), future: [] };
+let poiWorld: POIWorld = { places: [], routes: [], current: "", sightings: [] };
+let poiSelected = "", poiDestination = "", poiSearch = "", poiShowHidden = false;
+let poiFormRevision = 0, routeFormRevision = 0;
+let poiQueue: Promise<void> = Promise.resolve();
+const poiDraft = { id: "", name: "", aliases: "", kind: "", parent: "", notes: "", status: "", knownTo: "", hidden: false };
+const routeDraft = { id: "", from: "", to: "", direction: "", travel: "", access: "", knownTo: "", hidden: false, bothWays: false };
+const poiNameKey = (name: string): string => name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+const poiNames = (value: string): string[] => [...new Set(value.split(/[,;]/).map(name => sceneField(name, 80)).filter(Boolean))].slice(0, 24);
+
+function cleanPOIEdit(raw: any): POIEdit {
+    const places: POI[] = [];
+    for (const row of Array.isArray(raw?.places) ? raw.places.slice(0, 256) : []) {
+        const name = sceneField(row?.name, 100), id = sceneField(row?.id, 160);
+        if (!name || !id || places.some(place => place.id === id)) continue;
+        places.push({ id, name, aliases: Array.isArray(row.aliases) ? poiNames(row.aliases.join(";")) : [],
+            kind: sceneField(row.kind, 60), parent: sceneField(row.parent, 100), notes: sceneField(row.notes, 1200),
+            status: sceneField(row.status, 160), knownTo: Array.isArray(row.knownTo) ? poiNames(row.knownTo.join(";")) : [],
+            hidden: row.hidden === true, source: "manual" });
+    }
+    const routes: POIRoute[] = [];
+    for (const row of Array.isArray(raw?.routes) ? raw.routes.slice(0, 512) : []) {
+        if (!row?.id || !row.from || !row.to) continue;
+        routes.push({ id: sceneField(row.id, 300), from: sceneField(row.from, 160), to: sceneField(row.to, 160),
+            direction: sceneField(row.direction, 80), travel: sceneField(row.travel, 120), access: sceneField(row.access, 160),
+            knownTo: Array.isArray(row.knownTo) ? poiNames(row.knownTo.join(";")) : [], hidden: row.hidden === true,
+            bothWays: row.bothWays === true, source: "manual" });
+    }
+    return { places, routes, removed: Array.isArray(raw?.removed) ? raw.removed.filter(id => typeof id === "string").slice(0, 1024) : [],
+        current: sceneField(raw?.current, 160) };
+}
+
+function cleanPOIHistory(raw: any): POIHistory {
+    return { present: cleanPOIEdit(raw?.present),
+        past: Array.isArray(raw?.past) ? raw.past.slice(-12).map(cleanPOIEdit) : [],
+        future: Array.isArray(raw?.future) ? raw.future.slice(-12).map(cleanPOIEdit) : [] };
+}
+
+function resolvePOI(places: POI[], name: string): POI | undefined {
+    const key = poiNameKey(name);
+    return places.find(place => poiNameKey(place.name) === key || place.aliases.some(alias => poiNameKey(alias) === key));
+}
+
+function poiMetadata(header: string): Map<string, string> {
+    const fields = new Map<string, string>();
+    for (const part of header.split("|").slice(1)) {
+        const colon = part.indexOf(":");
+        if (colon >= 0) fields.set(part.slice(0, colon).trim().toLowerCase(), part.slice(colon + 1).trim());
+    }
+    return fields;
+}
+
+function buildPOIWorld(rows: { section: { text: string } }[], entries: any[], categories: any[], edits: POIEdit, config: Settings): POIWorld {
+    const places = new Map(edits.places.map(place => [place.id, { ...place, aliases: [...place.aliases], knownTo: [...place.knownTo] }]));
+    const routes = new Map<string, POIRoute>();
+    const sightings = new Map<string, { name: string; poi: string; time: string }>();
+    const ensure = (rawName: string, source = "story"): POI | undefined => {
+        const name = sceneField(rawName, 100);
+        if (!name) return;
+        let place = resolvePOI([...places.values()], name);
+        if (!place && places.size < 512) {
+            place = { id: "story:" + poiNameKey(name), name, aliases: [], kind: "", parent: "", notes: "", status: "", knownTo: [], hidden: false, source };
+            places.set(place.id, place);
+        }
+        return place;
+    };
+    const placeCategories = new Set(categories.filter(category => /^(?:locations?|places?|pois?|world locations?)$/i.test(category.name?.trim())).map(category => category.id));
+    for (const entry of entries) {
+        const text = String(entry.text || "");
+        if (/^\[(?:GROUNDED_|RESONANCE_)/.test(text) || /^\s*type:\s*(?:character|npc|person|memory)\s*$/im.test(text)) continue;
+        if (!placeCategories.has(entry.category) && !/^\s*type:\s*(?:location|place|poi|room|city|planet|site|building|ship|dimension)\s*$/im.test(text)) continue;
+        const name = sceneField(entry.displayName, 100);
+        if (!name) continue;
+        const existing = resolvePOI([...places.values()], name);
+        if (existing?.source === "manual") continue;
+        if (places.size >= 512 && !existing) continue;
+        const key = existing?.id || "lorebook:" + entry.id;
+        places.set(key, { id: key, name, aliases: Array.isArray(entry.keys) ? entry.keys.filter((item: any) => typeof item === "string" && !/[\\^$*+?()[\]{}|/]/.test(item)).slice(0, 12) : [],
+            kind: /^\s*type:\s*([^\n]+)/im.exec(text)?.[1]?.trim() || "location", parent: "", notes: sceneField(text, 1200),
+            status: "", knownTo: [], hidden: /^\s*hidden:\s*true\s*$/im.test(text), source: "lorebook" });
+    }
+    let current = "", time = emptyStoryTime();
+    for (const { section } of rows) {
+        for (const text of String(section.text || "").split(/(?=^[ \t]*\[\s*(?:Location|Place|POI|Route)\s*:)/gim)) {
+        time = readTimeEvidence(time, text);
+        let definitionOnly = false;
+        for (const match of text.matchAll(/^[ \t]*\[\s*(Location|Place|POI|Route)\s*:\s*([^\]\n]{1,700})\]/gim)) {
+            const type = match[1].toLowerCase(), value = match[2], meta = poiMetadata(value);
+            definitionOnly ||= type === "poi" || type === "route";
+            if (type === "route") {
+                const path = /^(.+?)\s*(<->|->|↔|→)\s*(.+?)$/.exec(value.split("|")[0].trim());
+                if (!path) continue;
+                const from = ensure(path[1]), to = ensure(path[3]);
+                if (!from || !to || routes.size >= 1024) continue;
+                const direction = sceneField(meta.get("direction"), 80);
+                const id = `route:${from.id}::${to.id}::${poiNameKey(direction)}`;
+                routes.set(id, { id, from: from.id, to: to.id, direction, travel: sceneField(meta.get("travel") || meta.get("time"), 120),
+                    access: sceneField(meta.get("access"), 160), knownTo: poiNames(meta.get("known to") || meta.get("knownto") || ""),
+                    hidden: meta.get("hidden")?.toLowerCase() === "true", bothWays: path[2] === "<->" || path[2] === "↔", source: "story" });
+            } else {
+                const place = ensure(value.split("|")[0]);
+                if (!place) continue;
+                if (place.source !== "manual") {
+                    place.kind = sceneField(meta.get("type"), 60) || place.kind;
+                    place.status = sceneField(meta.get("status"), 160) || place.status;
+                    place.notes = sceneField(meta.get("notes"), 1200) || place.notes;
+                    place.parent = sceneField(meta.get("parent"), 100) || place.parent;
+                    if (place.parent) ensure(place.parent);
+                    if (meta.has("hidden")) place.hidden = meta.get("hidden")?.toLowerCase() === "true";
+                    if (meta.has("known to") || meta.has("knownto")) place.knownTo = poiNames(meta.get("known to") || meta.get("knownto") || "");
+                }
+                if (type !== "poi") current = place.id;
+            }
+        }
+        if (current && !definitionOnly) {
+            const observed = readSceneProse({ place: "", cast: [], focus: [], turn: 0 }, text.replace(/\[[^\]\n]*\]/g, ""), config);
+            for (const actor of observed.cast.filter(actor => actor.present && !playerKeys(config).has(actorKey(actor.name)))) {
+                sightings.set(actorKey(actor.name), { name: actor.name, poi: current, time: formatStoryTime(time) });
+            }
+        }
+        }
+    }
+    for (const route of edits.routes) routes.set(route.id, { ...route, knownTo: [...route.knownTo] });
+    const removed = new Set(edits.removed);
+    const visiblePlaces = [...places.values()].filter(place => !removed.has(place.id));
+    const ids = new Set(visiblePlaces.map(place => place.id));
+    return { places: visiblePlaces, routes: [...routes.values()].filter(route => !removed.has(route.id) && ids.has(route.from) && ids.has(route.to)),
+        current: edits.current && ids.has(edits.current) ? edits.current : ids.has(current) ? current : "", sightings: [...sightings.values()].filter(row => ids.has(row.poi)) };
+}
+
+function poiContext(world: POIWorld, config: Settings): string {
+    if (!config.poiTracking) return "";
+    const place = world.places.find(node => node.id === world.current);
+    if (!place || place.hidden) return "";
+    const actors = new Set([...playerKeys(config), ...activeSceneCast(currentScene, config).map(actor => actorKey(actor.name))]);
+    const known = (names: string[]) => names.some(name => actors.has(actorKey(name)));
+    const facts = [`Current setting reference: ${place.name}. This is a setting reference, not a movement or travel instruction.`];
+    if (known(place.knownTo)) facts.push(`Place details, known only to ${place.knownTo.join(", ")}: ${place.kind}; ${place.status}; ${place.notes}`.slice(0, 500));
+    for (const route of world.routes.filter(route => !route.hidden && known(route.knownTo) &&
+        (route.from === place.id || route.bothWays && route.to === place.id)).slice(0, 6)) {
+        const target = world.places.find(node => node.id === (route.from === place.id ? route.to : route.from));
+        if (!target || target.hidden) continue;
+        facts.push(`Route known only to ${route.knownTo.join(", ")}: ${place.name} -> ${target.name}; direction ${route.direction || "unspecified"}; travel ${route.travel || "unspecified"}; access ${route.access || "unspecified"}.`.slice(0, 300));
+    }
+    return ["[GROUNDED_POI_MAP]", ...facts,
+        "Map inspection and destination pins do not move anyone, advance time, prove access, or give characters knowledge. Require established travel and an actual information path. Do not invent missing links, distances, coordinates or NPC sightings.",
+        "[/GROUNDED_POI_MAP]"].join("\n");
+}
+
+async function exportPOILorebook(entries: any[]): Promise<void> {
+    if (!settings.poiLorebook || !await api.v1.permissions.has("lorebookEdit")) return;
+    const raw = await api.v1.storyStorage.get(POI_REGISTRY);
+    const registry: { key: string; id: string }[] = Array.isArray(raw) ? raw.filter(row => typeof row?.key === "string" && typeof row?.id === "string") : [];
+    let category = (await api.v1.lorebook.categories()).find(row => row.name === "Grounded Places")?.id;
+    if (!category && poiWorld.places.length) {
+        category = api.v1.uuid();
+        await api.v1.lorebook.createCategory({ id: category, name: "Grounded Places", enabled: true });
+    }
+    let changed = false;
+    for (const place of poiWorld.places) if (!registry.some(row => row.key === place.id)) { registry.push({ key: place.id, id: api.v1.uuid() }); changed = true; }
+    if (changed) await api.v1.storyStorage.set(POI_REGISTRY, registry);
+    const previous = new Map(entries.map(entry => [entry.id, entry]));
+    for (const owned of registry) {
+        const existing = previous.get(owned.id), marker = POI_OWNER + owned.id + "]";
+        if (existing && !String(existing.text || "").startsWith(marker)) continue;
+        const place = poiWorld.places.find(row => row.id === owned.key);
+        const text = place ? [marker, "Type: memory", `Place: ${place.name}`, `Kind: ${place.kind || "unspecified"}`, `Parent: ${place.parent || "unspecified"}`,
+            `Status: ${place.status || "unspecified"}`, `Hidden: ${place.hidden}`, `Known to: ${place.knownTo.join(", ") || "not specified"}`, `Notes: ${place.notes}`,
+            ...poiWorld.routes.filter(route => route.from === place.id || route.to === place.id).map(route => {
+                const from = poiWorld.places.find(row => row.id === route.from)?.name, to = poiWorld.places.find(row => row.id === route.to)?.name;
+                return `Route: ${from} ${route.bothWays ? "<->" : "->"} ${to}; ${route.direction}; ${route.travel || "travel unspecified"}; ${route.access}; hidden ${route.hidden}; known to ${route.knownTo.join(", ") || "not specified"}`;
+            }), "Author map archive only. This entry does not grant character knowledge."].join("\n")
+            : marker + "\nType: memory\nThis POI is not in the current source map. Retained inactive for history recovery.";
+        const payload = { displayName: place ? `${place.name} — Grounded place` : existing?.displayName || "Inactive Grounded place",
+            category: category || existing?.category, text, enabled: false, forceActivation: false, keys: place ? [place.name] : existing?.keys || [] };
+        if (!existing && place) await api.v1.lorebook.createEntry({ id: owned.id, ...payload });
+        else if (existing && (existing.text !== text || existing.enabled || existing.forceActivation)) await api.v1.lorebook.updateEntry(owned.id, payload);
+    }
+}
+
+async function syncPOIMap(): Promise<void> {
+    const task = poiQueue.then(async () => {
+        if (!settings.poiTracking) { await showPOIMap(); return; }
+        const [rows, entries, categories] = await Promise.all([api.v1.document.scan(), api.v1.lorebook.entries(), api.v1.lorebook.categories()]);
+        poiWorld = buildPOIWorld(rows, entries, categories, poiHistory.present, settings);
+        if (!poiWorld.places.some(place => place.id === poiSelected)) poiSelected = poiWorld.current || poiWorld.places[0]?.id || "";
+        if (!poiWorld.places.some(place => place.id === poiDestination)) poiDestination = "";
+        await exportPOILorebook(entries);
+        await showPOIMap();
+    });
+    poiQueue = task.catch(error => { api.v1.log("[Grounded] POI map: " + errorText(error)); });
+    try { await task; } catch (error) { await showStatus("POI map sync failed: " + errorText(error)); }
+}
+
+async function commitPOIEdit(edit: POIEdit): Promise<void> {
+    if (active) { await showStatus("Finish the current continuation before editing the map."); return; }
+    const next: POIHistory = { past: [...poiHistory.past, poiHistory.present].slice(-12), present: cleanPOIEdit(edit), future: [] };
+    await api.v1.storyStorage.set(POI_KEY, next);
+    poiHistory = next;
+    await syncPOIMap();
+}
+
+async function selectPOI(id: string): Promise<void> {
+    const place = poiWorld.places.find(row => row.id === id);
+    if (!place) return;
+    poiSelected = id;
+    Object.assign(poiDraft, { id: place.id, name: place.name, aliases: place.aliases.join("; "), kind: place.kind,
+        parent: place.parent, notes: place.notes, status: place.status, knownTo: place.knownTo.join("; "), hidden: place.hidden });
+    await showPOIMap();
+    await showPOIForm(false);
+}
+
+async function savePOI(): Promise<void> {
+    if (active) { await showStatus("Finish the current continuation before editing the map."); return; }
+    const name = sceneField(poiDraft.name, 100);
+    if (!name) { await showStatus("Enter a POI name."); return; }
+    if (!settings.poiTracking) await saveSettings({ poiTracking: true });
+    const duplicate = resolvePOI(poiWorld.places, name);
+    const old = poiWorld.places.find(place => place.id === poiDraft.id);
+    if (duplicate && duplicate.id !== poiDraft.id) { await showStatus("That place already exists. Select it to edit or add an alias."); return; }
+    const id = old?.id || "manual:" + api.v1.uuid();
+    const place: POI = { id, name, aliases: poiNames([poiDraft.aliases, old && old.name !== name ? old.name : ""].filter(Boolean).join(";")), kind: sceneField(poiDraft.kind, 60),
+        parent: sceneField(poiDraft.parent, 100), notes: sceneField(poiDraft.notes, 1200), status: sceneField(poiDraft.status, 160),
+        knownTo: poiNames(poiDraft.knownTo), hidden: poiDraft.hidden, source: "manual" };
+    const present = poiHistory.present;
+    if (!present.places.some(row => row.id === id) && present.places.length >= 256) { await showStatus("The manual POI limit is 256. Remove unused definitions before adding more."); return; }
+    await commitPOIEdit({ ...present, places: [...present.places.filter(row => row.id !== id), place], removed: present.removed.filter(key => key !== id) });
+    await selectPOI(id);
+    await showStatus("POI saved. The story and character positions were not edited.");
+}
+
+async function savePOIRoute(): Promise<void> {
+    if (active) { await showStatus("Finish the current continuation before editing routes."); return; }
+    const from = resolvePOI(poiWorld.places, routeDraft.from), to = resolvePOI(poiWorld.places, routeDraft.to);
+    if (!from || !to || from.id === to.id) { await showStatus("Choose two different existing POI names or aliases."); return; }
+    const direction = sceneField(routeDraft.direction, 80);
+    const existing = poiWorld.routes.find(route => route.id === routeDraft.id || route.from === from.id && route.to === to.id && poiNameKey(route.direction) === poiNameKey(direction));
+    const id = existing?.id || "manual-route:" + api.v1.uuid();
+    const route: POIRoute = { id, from: from.id, to: to.id, direction, travel: sceneField(routeDraft.travel, 120), access: sceneField(routeDraft.access, 160),
+        knownTo: poiNames(routeDraft.knownTo), hidden: routeDraft.hidden, bothWays: routeDraft.bothWays, source: "manual" };
+    const present = poiHistory.present;
+    if (!present.routes.some(row => row.id === id) && present.routes.length >= 512) { await showStatus("The manual route limit is 512."); return; }
+    await commitPOIEdit({ ...present, routes: [...present.routes.filter(row => row.id !== id), route], removed: present.removed.filter(key => key !== id) });
+    await showStatus("Route saved. Travel time is descriptive; no clock or character was advanced.");
+}
+
+function poiMapView(): any[] {
+    const current = poiWorld.places.find(place => place.id === poiWorld.current);
+    const destination = poiWorld.places.find(place => place.id === poiDestination);
+    const selected = poiWorld.places.find(place => place.id === poiSelected && (poiShowHidden || !place.hidden));
+    const visible = poiWorld.places.filter(place => (poiShowHidden || !place.hidden) && (!poiSearch || poiNameKey(place.name + " " + place.kind).includes(poiNameKey(poiSearch))));
+    const literal = (text: string, style?: any) => ({ type: "text", text, noTemplate: true, style });
+    const connected = selected ? poiWorld.routes.filter(route => !route.hidden || poiShowHidden).filter(route => route.from === selected.id || route.to === selected.id) : [];
+    return [literal(settings.poiTracking ? `${poiWorld.places.length} POIs · ${poiWorld.routes.length} explicit routes. Author map; not universal character knowledge.` : "POI map is off for this story."),
+        literal(`Current scene: ${current?.hidden && !poiShowHidden ? "hidden POI" : current?.name || "unspecified"}. Destination pin: ${destination?.hidden && !poiShowHidden ? "hidden POI" : destination?.name || "none"}.`),
+        { type: "row", wrap: true, content: visible.slice(0, 24).map(place => ({ type: "button", text: (place.id === poiSelected ? "● " : "") + place.name,
+            callback: () => selectPOI(place.id), style: { maxWidth: "100%", whiteSpace: "normal" } })) },
+        ...(visible.length > 24 ? [literal(`${visible.length - 24} more places. Use Search POIs to narrow the view.`)] : []),
+        ...(selected ? [literal(`${selected.name}${selected.hidden ? " · hidden" : ""}\nType: ${selected.kind || "unspecified"}\nParent: ${selected.parent || "unspecified"}\nStatus: ${selected.status || "unspecified"}\nKnown to: ${selected.knownTo.join(", ") || "not assigned"}\n${selected.notes}`, { whiteSpace: "pre-wrap" }),
+            ...connected.filter(route => {
+                const other = poiWorld.places.find(place => place.id === (route.from === selected.id ? route.to : route.from));
+                return other && (poiShowHidden || !other.hidden);
+            }).slice(0, 12).map(route => {
+                const other = poiWorld.places.find(place => place.id === (route.from === selected.id ? route.to : route.from))!;
+                return { type: "row", wrap: true, content: [literal(`${route.from === selected.id ? selected.name : other.name} ${route.bothWays ? "↔" : "→"} ${route.to === selected.id ? selected.name : other.name}\n${route.direction || "direction unspecified"} · ${route.travel || "travel unspecified"} · ${route.access || "access unspecified"}`, { whiteSpace: "pre-wrap" }),
+                    { type: "button", text: "Inspect " + other.name, callback: () => selectPOI(other.id) },
+                    { type: "button", text: "Edit route", callback: async () => {
+                        Object.assign(routeDraft, { id: route.id, direction: route.direction, travel: route.travel, access: route.access,
+                            hidden: route.hidden, bothWays: route.bothWays, from: poiWorld.places.find(place => place.id === route.from)?.name || "",
+                            to: poiWorld.places.find(place => place.id === route.to)?.name || "", knownTo: route.knownTo.join("; ") });
+                        await showPOIForm(true);
+                    } }, { type: "button", text: "Remove route", callback: () => commitPOIEdit({ ...poiHistory.present, removed: [...new Set([...poiHistory.present.removed, route.id])] }) }] };
+            }),
+            ...(!connected.length ? [literal("No established connections. A scene change alone does not establish a route.")] : []),
+            literal("Last observed in narrative (not live tracking):\n" + (poiWorld.sightings.filter(row => row.poi === selected.id).map(row => `${row.name} · ${row.time}`).join("\n") || "No named NPC sighting recorded."), { whiteSpace: "pre-wrap" }),
+            { type: "row", wrap: true, content: [
+                { type: "button", text: "Pin destination", callback: async () => { poiDestination = selected.id; await showPOIMap(); } },
+                { type: "button", text: "Set current reference", callback: () => commitPOIEdit({ ...poiHistory.present, current: selected.id }) },
+                { type: "button", text: "Remove POI", callback: () => commitPOIEdit({ ...poiHistory.present, removed: [...new Set([...poiHistory.present.removed, selected.id])] }) }
+            ] }
+        ] : [literal("Select a visible POI or add a new place. Names and types are unrestricted by setting or genre.")])];
+}
+
+async function showPOIMap(): Promise<void> {
+    if (api.v1.ui.updateParts) await api.v1.ui.updateParts([{ id: "grounded.poi.view", content: poiMapView() }]);
+}
+
+function poiFormFields(route: boolean): any[] {
+    const draft: any = route ? routeDraft : poiDraft;
+    const prefix = route ? "grounded.poi.route." : "grounded.poi.form.";
+    const revision = route ? routeFormRevision : poiFormRevision;
+    const field = (key: string, label: string, type = "textInput") => ({ type, id: prefix + key + "." + revision,
+        label, initialValue: draft[key], onChange: (value: any) => { draft[key] = value; } });
+    return route ? [
+        ...[["from", "Route origin · existing POI"], ["to", "Route destination · existing POI"], ["direction", "Direction or route label · optional"], ["travel", "Travel time or cost · optional, no automatic conversion"], ["access", "Access conditions · optional"], ["knownTo", "Route knowledge belongs to · names separated by semicolons"]].map(([key, label]) => field(key, label)),
+        field("hidden", "Hidden route · never added to automatic context", "checkboxInput"), field("bothWays", "Route works both ways", "checkboxInput")
+    ] : [
+        ...[["name", "POI name"], ["aliases", "Aliases · separated by semicolons"], ["kind", "POI type · optional, any setting"], ["parent", "Parent place · optional"], ["status", "Place status · optional"], ["knownTo", "Place knowledge belongs to · names separated by semicolons"]].map(([key, label]) => field(key, label)),
+        field("notes", "Place notes · author data", "multilineTextInput"), field("hidden", "Hidden POI · never added to automatic context", "checkboxInput")
+    ];
+}
+
+async function showPOIForm(route: boolean): Promise<void> {
+    // Inputs use initialValue only at mount; new field identities replace stale UI values.
+    if (route) routeFormRevision++; else poiFormRevision++;
+    if (api.v1.ui.updateParts) await api.v1.ui.updateParts([{ id: route ? "grounded.poi.route" : "grounded.poi.form", content: poiFormFields(route) }]);
+}
+
+function poiPanel(): any {
+    return { type: "collapsibleSection", title: "POI map & places", initialCollapsed: false, content: [
+        { type: "text", text: "Story-independent schematic map. Supports arbitrary place names and custom types. Inspecting or pinning a POI does not move anyone or advance time." },
+        { type: "row", wrap: true, content: [
+            { type: "button", text: "Enable POI map", callback: async () => { await saveSettings({ poiTracking: true }); await syncPOIMap(); } },
+            { type: "button", text: "Sync POI map", callback: syncPOIMap, disabledWhileCallbackRunning: true },
+            { type: "button", text: "Pause POI map", callback: async () => { await saveSettings({ poiTracking: false }); await showPOIMap(); } }
+        ] },
+        { type: "textInput", label: "Search POIs", initialValue: "", onChange: async (value: string) => { poiSearch = value.slice(0, 100); await showPOIMap(); } },
+        { type: "checkboxInput", label: "Show hidden POIs and routes (author view)", initialValue: false, onChange: async (value: boolean) => { poiShowHidden = value; await showPOIMap(); } },
+        { type: "container", id: "grounded.poi.view", content: poiMapView() },
+        { type: "collapsibleSection", title: "Add or edit POI", initialCollapsed: true, content: [
+            { type: "container", id: "grounded.poi.form", content: poiFormFields(false) },
+            { type: "button", text: "New POI form", callback: async () => {
+                Object.assign(poiDraft, { id: "", name: "", aliases: "", kind: "", parent: "", notes: "", status: "", knownTo: "", hidden: false });
+                await showPOIForm(false);
+            } }, { type: "button", text: "Save POI", callback: savePOI, disabledWhileCallbackRunning: true }
+        ] },
+        { type: "collapsibleSection", title: "Add or edit route", initialCollapsed: true, content: [
+            { type: "container", id: "grounded.poi.route", content: poiFormFields(true) },
+            { type: "button", text: "New route form", callback: async () => {
+                Object.assign(routeDraft, { id: "", from: "", to: "", direction: "", travel: "", access: "", knownTo: "", hidden: false, bothWays: false });
+                await showPOIForm(true);
+            } }, { type: "button", text: "Save route", callback: savePOIRoute, disabledWhileCallbackRunning: true }
+        ] },
+        { type: "collapsibleSection", title: "Map history & Lorebook", initialCollapsed: true, content: [
+            { type: "text", text: "Story Undo/Redo rebuilds automatic places and routes from their current sources. Manual map definitions are author data with separate map-edit undo/redo. Lorebook export edits only managed, storage-only entries in Grounded Places." },
+            ...(["Undo map edit", "Redo map edit"] as const).map(title => ({ type: "button", text: title, callback: async () => {
+                if (active) { await showStatus("Finish the current continuation before editing the map."); return; }
+                const undo = title === "Undo map edit", source = undo ? poiHistory.past : poiHistory.future;
+                if (!source.length) return;
+                const next = undo ? { past: source.slice(0, -1), present: source[source.length - 1], future: [...poiHistory.future, poiHistory.present].slice(-12) }
+                    : { past: [...poiHistory.past, poiHistory.present].slice(-12), present: source[source.length - 1], future: source.slice(0, -1) };
+                await api.v1.storyStorage.set(POI_KEY, next); poiHistory = next; await syncPOIMap();
+            } })),
+            { type: "button", text: "Use story location", callback: () => commitPOIEdit({ ...poiHistory.present, current: "" }) },
+            { type: "button", text: "Restore removed map items", callback: () => commitPOIEdit({ ...poiHistory.present, removed: [] }) },
+            { type: "button", text: "Enable POI Lorebook export", callback: async () => {
+                const allowed = await api.v1.permissions.has("lorebookEdit") || await api.v1.permissions.request("lorebookEdit", "Grounded saves storage-only place records in its own Grounded Places category. Authored Lorebook entries are preserved.");
+                if (!allowed) { await showStatus("POI Lorebook export permission was not granted."); return; }
+                await saveSettings({ poiTracking: true, poiLorebook: true }); await syncPOIMap();
+            } }, { type: "button", text: "Pause POI Lorebook export", callback: () => saveSettings({ poiLorebook: false }) },
+            { type: "text", text: "Auto-detects [Location: name], [Place: name], [POI: name | type: custom type] and explicit [Route: A -> B | travel: 10 minutes | known to: Name]. Names can use any language. For other narration formats or languages, add places and routes manually. No external map API or coordinates are required." }
+        ] }
+    ] };
+}
 
 const NPC_ARCHIVE_INDEX = "grounded.npc-archive.v1";
 const NPC_ARCHIVE_OWNER = "[GROUNDED_NPC_STATE_V1:";
@@ -1057,6 +1427,7 @@ function panelContent(): any[] {
         { type: "text", text: "{{temp:grounded.enabled}}" },
         { type: "text", text: "{{temp:grounded.status}}" },
         checkbox("paused", "Pause Grounded for this story"),
+        poiPanel(),
         { type: "collapsibleSection", title: "NPC Lorebook archive", initialCollapsed: false, content: [
             { type: "text", text: "{{temp:grounded.npc-archive-status}}" },
             { type: "text", text: "Opt-in, story-specific NPC state archive. Active focus uses at most 12 NPCs; additional tracked people remain archived. Saved state entries are disabled for keyword activation to avoid duplicate context and private-knowledge leakage. Authored profiles stay separate." },
@@ -1191,6 +1562,7 @@ function panelContent(): any[] {
 
 try {
     settings = cleanSettings(await api.v1.storyStorage.get(SETTINGS_KEY));
+    poiHistory = cleanPOIHistory(await api.v1.storyStorage.get(POI_KEY));
     const state = cleanHistory(await api.v1.historyStorage.get(HISTORY_KEY));
     currentScene = cleanScene(await api.v1.historyStorage.get(SCENE_KEY));
     currentClock = cleanClock(await api.v1.historyStorage.get(CLOCK_KEY));
@@ -1217,6 +1589,7 @@ api.v1.hooks.register("onScriptsLoaded", async () => {
         await showScene(currentScene);
     }
     if (!settings.paused) await syncNPCArchive();
+    if (!settings.paused && settings.poiTracking) await syncPOIMap();
 });
 
 api.v1.hooks.register("onGenerationRequested", async (params: any) => {
@@ -1225,8 +1598,9 @@ api.v1.hooks.register("onGenerationRequested", async (params: any) => {
     active = null;
     await saveQueue;
     if (!settings.paused) await syncNPCArchive();
+    if (!settings.paused && settings.poiTracking) await syncPOIMap();
     const config = { ...settings };
-    if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld) return;
+    if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld && !config.poiTracking) return;
     let state = cleanHistory(null);
     let cue: EventCue | null = null;
     let scene: Scene | null = null;
@@ -1308,7 +1682,8 @@ api.v1.hooks.register("onContextBuilt", (params: any) => {
         "\nUse this current time after established jumps, including months and years. Do not snap back to the earlier scene or treat a year as a day. Preserve elapsed time when referring to meetings, anniversaries and established events. Do not invent birthdays, relationship changes, knowledge transfers or player decisions during a skipped interval. Advance only for established elapsed time or an explicit scene transition, never because a reply begins. Convert local times through explicit UTC offsets. Unspecified dates and offsets stay unknown. A zone change alone consumes no time. Leave the player's next choice open.\n[/GROUNDED_STORY_TIME]";
     const timeAlreadyPresent = messages.some((message: any) => message.role === "system" &&
         String(message.content || "").includes("[GROUNDED_STORY_TIME]"));
-    const addition = [guidanceAlreadyPresent ? "" : content, sceneHint, acousticHint,
+    const mapHint = !messages.some((message: any) => message.role === "system" && String(message.content || "").includes("[GROUNDED_POI_MAP]")) ? poiContext(poiWorld, config) : "";
+    const addition = [guidanceAlreadyPresent ? "" : content, sceneHint, acousticHint, mapHint,
         timeAlreadyPresent ? "" : timeHint, handoff].filter(Boolean).join("\n\n");
     if (!addition) {
         if (messages.some((message: any, index: number) => message.content !== params.messages[index].content)) return { messages };
@@ -1373,6 +1748,7 @@ api.v1.hooks.register("onGenerationEnd", async (params: any) => {
                 skipFocus = false;
                 await showScene(scene);
                 await syncNPCArchive(false);
+                if (run.settings.poiTracking) await syncPOIMap();
                 await showStatus(updated ? "Scene state updated." : scene.cast.length
                     ? "Scene state inferred from visible story text." : "No complete scene update received. Previous state kept.");
             } catch (error) {
@@ -1416,6 +1792,7 @@ api.v1.hooks.register("onHistoryNavigated", async () => {
         await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
         await showStatus("Event interval follows the restored story history.");
         if (!settings.paused) await syncNPCArchive();
+    if (!settings.paused && settings.poiTracking) await syncPOIMap();
     } catch (error) { api.v1.log("[Grounded] History refresh failed: " + errorText(error)); }
 });
 

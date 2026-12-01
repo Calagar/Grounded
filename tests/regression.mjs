@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const prior = read('../Grounded-NPC-Behavior-and-Events-v0.4.0-alpha.naiscript');
+const prior = read('../Grounded-NPC-Behavior-and-Events-v0.5.0-alpha.naiscript');
 const source = read('../grounded.ts');
 const manifest = prior.match(/^\/\*---\n[\s\S]*?\n---\*\/\n\n/)[0].replace(
     /^updatedAt: (\d+)$/m, (_, old) => `updatedAt: ${Math.max(Number(old) + 1, Date.now())}`
 );
 const license = prior.slice(prior.indexOf('// # PolyForm Noncommercial License 1.0.0'));
-assert.ok(license.endsWith('// GROUNDED_FULL_SOURCE_END: 0.4.0-alpha\n'));
+assert.ok(license.endsWith('// GROUNDED_FULL_SOURCE_END: 0.5.0-alpha\n'));
 const header = prior.slice(prior.indexOf('// Grounded —'), prior.indexOf('const VERSION ='));
 const editor = header + stripTypeScriptTypes(source, { mode: 'transform' }).trimEnd() + '\n\n' + license;
 const exported = manifest + editor;
