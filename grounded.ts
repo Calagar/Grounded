@@ -546,8 +546,10 @@ function playerHandoff(config: Settings): string {
     return [
         PLAYER_HANDOFF,
         config.playerName ? `PLAYER ONLY: ${config.playerName}. Every name listed here is controlled by the user, including in third-person narration.` : "The user's player character is controlled by the user.",
-        "The latest user input is the complete player turn. Add no player speech, voluntary movement, thoughts, feelings, motives or consent. Keep their position unless the user moves or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm. Stop at the next meaningful player choice.",
-        "After an NPC question, request or offer, leave the player's answer unwritten. Do not narrate a nod, glance, smile, following someone, reaching for an item or any other unprovided player response. Keep decisions open even when they seem obvious.",
+        "Write only the NPC and environment side of this continuation. Resolve only the actions and exact dialogue the user explicitly supplied for the current player turn. Earlier story text, including previously generated player actions or speech, establishes history and never authorizes another player turn. A bare Continue, Retry or scene heading authorizes no new player action.",
+        "Never invent, extend or complete the player's dialogue, including greetings, explanations, apologies, answers or trailing sentences. Do not choose their thoughts, feelings, motives, consent or voluntary movements. Keep their position unless the user moves them or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm.",
+        "Finding or noticing an NPC does not authorize approaching, addressing or apologizing to them. Waiting or looking does not authorize starting a conversation. An NPC may act or speak within established perception and distance; leave the player's response unwritten.",
+        "Do not narrate an unprovided nod, glance, smile, following someone or reaching for an item, even to connect paragraphs. Stop before the next player choice or utterance. Quiet or a short continuation is valid; never fill space by taking the player's next turn.",
         "[/GROUNDED_PLAYER_HANDOFF]"
     ].join("\n");
 }

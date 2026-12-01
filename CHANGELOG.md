@@ -8,6 +8,7 @@ Remove the superseded 0.3.7 download files from the default branch. The previous
 
 ### Streaming, player boundary and tracker controls
 
+- Clarify the player boundary after a GLM report of invented movement and an apology. Finding an NPC does not authorize approaching or addressing them; story history and Continue/Retry do not authorize a new player turn. Short continuations and silence are allowed. This instruction revision passed local checks and the NovelAI parser; it has not received an additional live generation test.
 - Preserve each incoming response part and the matching token metadata when filtering internal state reports. Ordinary text parts are passed through, including names split across parts such as “J” and “ohn”.
 - Include the configured player name in the final player-control instruction, exclude it from the NPC tracker and focus, and keep the player boundary active in knowledge-only configurations.
 - Save refreshed tracker data and add **Clear scene tracker**. Clearing persists at the current history point and prevents older story text from immediately repopulating the tracker. New continuations can build a fresh cast.
