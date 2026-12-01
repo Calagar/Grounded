@@ -14,7 +14,8 @@ const ACOUSTIC_BOUNDARY = "[GROUNDED_ACOUSTIC_BOUNDARY]";
 const NON_ACTOR_WORDS = new Set([
     "you", "the", "she", "they", "he", "it", "we", "someone", "anyone", "nobody", "everyone",
     "one", "later", "then", "meanwhile", "neither", "either", "both", "other", "each", "another",
-    "i", "his", "her", "their", "your", "this", "that", "here", "there"
+    "i", "his", "her", "their", "your", "this", "that", "here", "there",
+    "no", "yes", "not", "none", "nothing", "something", "all", "some", "only"
 ]);
 
 type Category = "environment" | "social" | "opportunity" | "complication" | "crime";

@@ -7,6 +7,8 @@
 - Preserve each incoming response part and the matching token metadata when filtering internal state reports. Ordinary text parts are passed through, including names split across parts such as “J” and “ohn”.
 - Include the configured player name in the final player-control instruction, exclude it from the NPC tracker and focus, and keep the player boundary active in knowledge-only configurations.
 - Save refreshed tracker data and add **Clear scene tracker**. Clearing persists at the current history point and prevents older story text from immediately repopulating the tracker. New continuations can build a fresh cast.
+- Exclude sentence words such as “No” and “Nothing” from inferred NPC names so phrases such as “No knock” cannot occupy a cast slot. Existing entries are removed when the tracker reloads or refreshes.
+- In three live continuations in an eight-NPC story (two GLM 4.6 and one Xialong), names stayed intact, the test code remained private, and no new voluntary player actions or dialogue were added. Verify clear/reload persistence and manual refresh in the NovelAI interface. Correct a false “No” cast entry found during the test without additional generations.
 - Verify output-array offsets, token metadata, partial-marker flushing, tracker rebuild and clear/reload with local regression checks. The stronger player instruction still depends on the generation model following it.
 
 ### Story time update

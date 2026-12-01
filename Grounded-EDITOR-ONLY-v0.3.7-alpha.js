@@ -47,7 +47,16 @@ const NON_ACTOR_WORDS = new Set([
     "this",
     "that",
     "here",
-    "there"
+    "there",
+    "no",
+    "yes",
+    "not",
+    "none",
+    "nothing",
+    "something",
+    "all",
+    "some",
+    "only"
 ]);
 const DEFAULTS = {
     paused: false,

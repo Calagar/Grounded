@@ -3,7 +3,7 @@ compatibilityVersion: naiscript-1.0
 id: ad2508a3-f41d-4354-a3ba-835b2e610b32
 name: Grounded — NPC Behavior & Events
 createdAt: 1795945789923
-updatedAt: 1796110884413
+updatedAt: 1796111548516
 version: 0.3.7-alpha
 author: Adam Sas
 description: Built-in NPC behavior, individual knowledge, emotional continuity, a living world, adult relationship themes and adjustable events, violence and lethal consequences.
@@ -59,7 +59,16 @@ const NON_ACTOR_WORDS = new Set([
     "this",
     "that",
     "here",
-    "there"
+    "there",
+    "no",
+    "yes",
+    "not",
+    "none",
+    "nothing",
+    "something",
+    "all",
+    "some",
+    "only"
 ]);
 const DEFAULTS = {
     paused: false,
