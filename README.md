@@ -4,14 +4,14 @@
 
 Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
 
-**Current release: 0.3.9-alpha.** This update adds calendar-aware month and year jumps, explicit elapsed-time context, and a clock rebuild control. It includes the streaming, player-boundary and scene tracker fixes from 0.3.8-alpha. See the [changelog](CHANGELOG.md).
+**Current release: 0.4.0-alpha.** This update adds an optional persistent NPC Lorebook archive, up to 12 active NPCs with additional tracked characters stored separately, and history-aware state synchronization. See the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Download [Grounded 0.3.9-alpha](Grounded-NPC-Behavior-and-Events-v0.3.9-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
+1. Download [Grounded 0.4.0-alpha](Grounded-NPC-Behavior-and-Events-v0.4.0-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
 2. In NovelAI, open **User Scripts → Import**. Choose **To This Story** for one story or **To My Account** for all stories.
 3. Enable Grounded and open its panel in the story editor. If NovelAI offers to update an existing copy, accept the update and keep one Grounded instance active in the story.
-4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.9-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.3.9-alpha` before saving. Also set **Info → Version** to **0.3.9-alpha**. Look for `[Grounded 0.3.9-alpha] Ready.` in **Logs** after saving.
+4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.4.0-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.4.0-alpha` before saving. Also set **Info → Version** to **0.4.0-alpha**. Look for `[Grounded 0.4.0-alpha] Ready.` in **Logs** after saving.
 
 Grounded is a native NovelAI script. It requires no browser companion, API key, or extra model calls.
 
@@ -27,6 +27,18 @@ Grounded is a native NovelAI script. It requires no browser companion, API key, 
 | **Player control** | The user supplies the player character's dialogue and voluntary choices. Grounded directs the model to stop the narrative when the next decision belongs to the player. |
 | **Story-specific controls** | Choose Quiet, Balanced, Active, or Busy, pause Grounded for one story, or expand the detailed settings. The panel includes event pacing, violence and consequences, relationship options, and optional context notes. |
 | **Story time** | Track explicit dates, local times, numbered story days and elapsed-time transitions. Set a manual time anchor and UTC offset, refresh from the story, and keep the clock aligned with history. |
+
+## NPC Lorebook archive
+
+Open **Grounded → NPC Lorebook archive → Enable NPC Lorebook archive** and allow **lorebookEdit**. This is opt-in and saved separately for each story. Enabling sets the scene focus target to 12; you can adjust it afterward. The focus is a pacing target, not a model capacity guarantee.
+
+Grounded creates one state entry per recognized NPC in **Grounded NPC States**. Each record contains inferred presence, active focus, conversation group, activity, a story-clock snapshot and individually sourced knowledge. It does not invent a biography, emotions or relationships. Your authored character profiles are unchanged.
+
+The archive can retain up to 256 recognized NPC states in a scene snapshot. Only the most recently evidenced present characters, up to the configured 2–12 focus target, are included as compact scene rows. Managed Lorebook state entries stay **disabled for keyword activation**: they store data without loading every archive or duplicating private knowledge in context. Their disabled appearance does not mean synchronization is off.
+
+Synchronization runs after completed continuations, on undo/redo/retry/history jumps, on script reload and before the next normal continuation. Use **Sync NPC archives now** after manual text edits. Current state is rebuilt from the narrative; removed or reverted characters remain inactive archives so redo can restore them. **Pause NPC archive** stops automatic updates for this story.
+
+NPC detection uses explicit English narrative evidence and can need correction. Configure the player name to exclude the player. A tracked location is not evidence that an absent NPC is currently there. Lorebook storage strengthens continuity; it does not guarantee that the model respects player control or knowledge boundaries.
 
 ## Story time and time zones
 

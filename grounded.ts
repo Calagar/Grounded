@@ -1,4 +1,4 @@
-const VERSION = "0.3.9-alpha";
+const VERSION = "0.4.0-alpha";
 const PANEL = "grounded.panel";
 const SETTINGS_KEY = "grounded.settings.v1";
 const HISTORY_KEY = "grounded.history.v1";
@@ -15,7 +15,8 @@ const NON_ACTOR_WORDS = new Set([
     "you", "the", "she", "they", "he", "it", "we", "someone", "anyone", "nobody", "everyone",
     "one", "later", "then", "meanwhile", "neither", "either", "both", "other", "each", "another",
     "i", "his", "her", "their", "your", "this", "that", "here", "there",
-    "no", "yes", "not", "none", "nothing", "something", "all", "some", "only"
+    "no", "yes", "not", "none", "nothing", "something", "all", "some", "only",
+    "festival", "museum", "hall", "street", "city", "morning", "evening", "night"
 ]);
 
 type Category = "environment" | "social" | "opportunity" | "complication" | "crime";
@@ -43,6 +44,7 @@ type Settings = {
     notes: string;
     knowledgeNotes: string;
     activityNotes: string;
+    npcLorebook: boolean;
 };
 type HistoryState = { turn: number; quiet: number; recent: string[]; lastCue: string };
 type EventCue = { id: string; category: Category; title: string; direction: string; minViolence?: number; minIntensity?: number; requiresDeath?: boolean };
@@ -72,7 +74,7 @@ const DEFAULTS: Settings = {
     realism: true, gradualRomance: true, adultThemes: true, knowledgeBoundaries: true, livingWorld: true, initiative: 2, events: true,
     chance: 30, quietTurns: 3, intensity: 2, violence: 2, lethal: true,
     environment: true, social: true, opportunity: true, complication: true, crime: true,
-    playerName: "", notes: "", knowledgeNotes: "", activityNotes: ""
+    playerName: "", notes: "", knowledgeNotes: "", activityNotes: "", npcLorebook: false
 };
 
 const WORLD_PROFILES = [
@@ -136,7 +138,7 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
 function cleanSettings(value: any): Settings {
     const raw = value && typeof value === "object" ? value : {};
     const output = { ...DEFAULTS };
-    for (const key of ["paused", "realism", "gradualRomance", "adultThemes", "knowledgeBoundaries", "livingWorld", "events", "lethal", "environment", "social", "opportunity", "complication", "crime"] as const) {
+    for (const key of ["paused", "realism", "gradualRomance", "adultThemes", "knowledgeBoundaries", "livingWorld", "events", "lethal", "environment", "social", "opportunity", "complication", "crime", "npcLorebook"] as const) {
         if (typeof raw[key] === "boolean") output[key] = raw[key];
     }
     output.chance = integer(raw.chance, DEFAULTS.chance, 0, 100);
@@ -460,7 +462,7 @@ async function setStoryTime(): Promise<void> {
 
 function cleanScene(value: any): Scene {
     const cast = new Map<string, Actor>();
-    for (const raw of Array.isArray(value?.cast) ? value.cast.slice(0, 24) : []) {
+    for (const raw of Array.isArray(value?.cast) ? value.cast.slice(-256) : []) {
         const name = sceneField(raw?.name, 60);
         if (!name || NON_ACTOR_WORDS.has(actorKey(name))) continue;
         cast.set(actorKey(name), {
@@ -519,8 +521,22 @@ function readSceneReport(scene: Scene, report: string, prose: string, trackKnowl
 }
 
 function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
+    const segments = prose.split(/(\[\s*(?:Location|Place|Scene)\s*:[^\]\n]{1,300}\])/gi);
+    if (segments.length > 1) {
+        let next = scene;
+        for (const segment of segments) {
+            const heading = /^\[\s*(?:Location|Place|Scene)\s*:\s*([^\]|]+)/i.exec(segment);
+            if (heading) {
+                const place = sceneField(heading[1], 80);
+                const changed = !!next.place && actorKey(next.place) !== actorKey(place);
+                next = { ...next, place, cast: next.cast.map(actor => changed ? { ...actor, present: false, group: "" } : actor) };
+            } else if (segment.trim()) next = readSceneProse(next, segment, config);
+        }
+        return next;
+    }
     const recent = prose.slice(-RECENT_SCENE_CHARS);
     const player = playerKeys(config);
+    const places = new Set(scene.place.split(/\s*[,|]\s*/).filter(Boolean).map(actorKey));
     const cast = new Map(scene.cast.filter(actor => !player.has(actorKey(actor.name)))
         .map(actor => [actorKey(actor.name), { ...actor, knowledge: [...actor.knowledge] }]));
     const word = "\\p{Lu}(?:[\\p{Ll}\\p{M}-]|['’](?!s\\b)){1,24}";
@@ -535,12 +551,13 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
     const getActor = (name: string | undefined): Actor | undefined => {
         if (!name) return;
         const key = actorKey(name);
-        if (NON_ACTOR_WORDS.has(key) || player.has(key)) return;
+        if (NON_ACTOR_WORDS.has(key) || NON_ACTOR_WORDS.has(key.split(/\s+/)[0]) || player.has(key) || places.has(key)) return;
         let actor = cast.get(key);
-        if (!actor && cast.size < config.sceneFocus) {
+        if (!actor && cast.size < 256) {
             actor = { name, present: true, group: "", activity: "", knowledge: [] };
             cast.set(key, actor);
         }
+        if (actor) { cast.delete(key); cast.set(key, actor); }
         return actor;
     };
     for (const match of recent.matchAll(actorAction)) {
@@ -550,11 +567,10 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
         if (!actor) continue;
         const leaves = /^(?:leaves?|left)$/.test(action) && /^\s*(?:(?:the|this)\s+(?:hall|room|scene|museum)\b|[.!?]|$)/i.test(after)
             || /^(?:steps?|stepped)$/.test(action) && /^\s+out(?:side)?\b/i.test(after);
-        const enters = /^(?:returns?|returned|arrives?|arrived|enters?|entered)$/.test(action);
         if (leaves) {
             actor.present = false;
             actor.group = "";
-        } else if (enters) {
+        } else {
             actor.present = true;
         }
         const task = after.split(/[.!?;"“\n]/, 1)[0].split(/,|\b(?:and|while|but|beside|with|to)\b/, 1)[0].trim();
@@ -584,6 +600,11 @@ function readSceneProse(scene: Scene, prose: string, config: Settings): Scene {
     return { ...scene, cast: [...cast.values()] };
 }
 
+function activeSceneCast(scene: Scene, config: Settings): Actor[] {
+    const player = playerKeys(config);
+    return scene.cast.filter(actor => actor.present && !player.has(actorKey(actor.name))).slice(-config.sceneFocus);
+}
+
 async function readSceneFromDocument(scene: Scene, config: Settings): Promise<Scene> {
     try {
         const ids = await api.v1.document.sectionIds();
@@ -602,7 +623,7 @@ async function readSceneFromDocument(scene: Scene, config: Settings): Promise<Sc
 
 function selectFocus(scene: Scene, config: Settings, skip = false): string[] {
     const player = playerKeys(config);
-    const present = scene.cast.filter(actor => actor.present && !player.has(actorKey(actor.name)));
+    const present = activeSceneCast(scene, config);
     const pairs: Actor[][] = [];
     for (const [index, actor] of present.entries()) {
         for (const partner of present.slice(index + 1)) {
@@ -619,7 +640,7 @@ function selectFocus(scene: Scene, config: Settings, skip = false): string[] {
 }
 
 function sceneGuidance(scene: Scene, config: Settings, focus: string[]): string {
-    const rows = scene.cast.filter(actor => !playerKeys(config).has(actorKey(actor.name))).map(actor =>
+    const rows = activeSceneCast(scene, config).map(actor =>
         `${actor.name} (${actor.present ? "present" : "away"})` +
         (actor.group ? ` · talking group: ${actor.group}` : "") +
         (actor.activity ? ` · activity: ${actor.activity}` : "") +
@@ -809,6 +830,105 @@ function buildGuidance(config: Settings, cue: EventCue | null): string {
 
 function errorText(error: any): string { return String(error?.message || error || "Unknown error"); }
 
+const NPC_ARCHIVE_INDEX = "grounded.npc-archive.v1";
+const NPC_ARCHIVE_OWNER = "[GROUNDED_NPC_STATE_V1:";
+let npcArchiveQueue: Promise<void> = Promise.resolve();
+
+async function rebuildNPCScene(): Promise<Scene> {
+    let scene: Scene = { place: "", cast: [], focus: [], turn: currentScene.turn };
+    for (const { section } of await api.v1.document.scan()) {
+        if (typeof section.text === "string") scene = readSceneProse(scene, omitOldBookkeeping(section.text), settings);
+    }
+    scene.focus = selectFocus(scene, settings, skipFocus);
+    return scene;
+}
+
+async function reconcileNPCArchive(rebuild: boolean): Promise<void> {
+    if (!settings.npcLorebook) return;
+    if (!await api.v1.permissions.has("lorebookEdit")) {
+        await api.v1.tempStorage.set("grounded.npc-archive-status", "NPC archive needs Lorebook editing permission. Use Enable NPC Lorebook archive.");
+        return;
+    }
+    if (rebuild && !currentScene.skipBootstrap) {
+        currentClock = await scanStoryTime(currentClock);
+        await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
+        await showStoryTime(currentClock);
+        currentScene = await rebuildNPCScene();
+        await api.v1.historyStorage.set(SCENE_KEY, currentScene);
+        await showScene(currentScene);
+    }
+    const raw = await api.v1.storyStorage.get(NPC_ARCHIVE_INDEX);
+    const registry: { key: string; id: string }[] = Array.isArray(raw)
+        ? raw.filter(row => typeof row?.key === "string" && typeof row?.id === "string") : [];
+    const cast = new Map(currentScene.cast.filter(actor => !playerKeys(settings).has(actorKey(actor.name)))
+        .map(actor => [actorKey(actor.name), actor]));
+    const active = new Set(activeSceneCast(currentScene, settings).map(actor => actorKey(actor.name)));
+    let category = (await api.v1.lorebook.categories()).find(row => row.name === "Grounded NPC States")?.id;
+    if (!category && cast.size) {
+        category = api.v1.uuid();
+        await api.v1.lorebook.createCategory({ id: category, name: "Grounded NPC States", enabled: true });
+    }
+    for (const [key, actor] of cast) {
+        let owned = registry.find(row => row.key === key);
+        if (!owned) {
+            owned = { key, id: api.v1.uuid() };
+            registry.push(owned);
+            // Save ownership before creating the entry so retries reuse the same identity.
+            await api.v1.storyStorage.set(NPC_ARCHIVE_INDEX, registry);
+        }
+        const marker = NPC_ARCHIVE_OWNER + owned.id + "]";
+        const text = [marker, "Type: memory", `NPC state: ${actor.name}`,
+            `Presence in tracked scene: ${actor.present ? "present" : "away"}`,
+            `Active focus: ${active.has(key) ? "yes" : "no"}`,
+            `Tracked scene: ${currentScene.place || "unspecified"}`,
+            `Snapshot story time: ${formatStoryTime(storyClockTime(currentClock))}`,
+            actor.group ? `Conversation group: ${actor.group}` : "",
+            actor.activity ? `Last recorded activity: ${actor.activity}` : "",
+            "Knowledge belongs only to this NPC and its established information sources:",
+            ...actor.knowledge,
+            "This is inferred scene state, not a replacement for the authored character profile.",
+            "No unrecorded biography, emotions, motives or relationships are implied.",
+            "Storage-only archive: Grounded supplies a compact active cast directly to context."
+        ].filter(Boolean).join("\n");
+        const entry = { displayName: `${actor.name} — Grounded state`, category, keys: [actor.name],
+            enabled: false, forceActivation: false, text };
+        const existing = await api.v1.lorebook.entry(owned.id);
+        if (existing && !String(existing.text || "").startsWith(marker)) continue;
+        if (!existing) await api.v1.lorebook.createEntry({ id: owned.id, ...entry });
+        else if (existing.text !== text || existing.enabled || existing.forceActivation) await api.v1.lorebook.updateEntry(owned.id, entry);
+    }
+    for (const owned of registry.filter(row => !cast.has(row.key))) {
+        const existing = await api.v1.lorebook.entry(owned.id);
+        const marker = NPC_ARCHIVE_OWNER + owned.id + "]";
+        if (!existing || !String(existing.text || "").startsWith(marker)) continue;
+        const text = `${marker}\nType: memory\nNPC state is outside the current story/history snapshot.\n` +
+            "The archived details below must not be used as current character knowledge.\n" +
+            String(existing.text).split("\n").filter(line => !line.startsWith(marker) && !line.startsWith("Type: memory") &&
+                !line.startsWith("NPC state is outside") && !line.startsWith("The archived details below")).join("\n");
+        if (existing.enabled || existing.text !== text) await api.v1.lorebook.updateEntry(owned.id, { enabled: false, forceActivation: false, text });
+    }
+    await api.v1.tempStorage.set("grounded.npc-archive-status", `${registry.length} NPC archives · ${active.size} active in focus. Authored Lorebook entries are unchanged.`);
+}
+
+async function syncNPCArchive(rebuild = true): Promise<boolean> {
+    const task = npcArchiveQueue.then(() => reconcileNPCArchive(rebuild));
+    npcArchiveQueue = task.catch(error => { api.v1.log("[Grounded] NPC archive sync failed: " + errorText(error)); });
+    try { await task; return true; }
+    catch (error) {
+        await api.v1.tempStorage.set("grounded.npc-archive-status", "NPC archive sync failed: " + errorText(error));
+        return false;
+    }
+}
+
+async function enableNPCArchive(): Promise<void> {
+    if (active) { await showStatus("Wait for the continuation to finish before changing NPC archives."); return; }
+    const granted = await api.v1.permissions.has("lorebookEdit") || await api.v1.permissions.request("lorebookEdit",
+        "Grounded uses its own NPC state category. It creates and updates managed entries without editing authored character profiles.");
+    if (!granted) { await showStatus("NPC archive permission was not granted."); return; }
+    await saveSettings({ npcLorebook: true, sceneFocus: 12 }, true);
+    if (await syncNPCArchive()) await showStatus("Automatic NPC Lorebook archive enabled for this story. Focus target: 12.");
+}
+
 async function showStatus(text: string): Promise<void> {
     try { await api.v1.tempStorage.set("grounded.status", text); }
     catch (error) { api.v1.log("[Grounded] " + errorText(error)); }
@@ -829,10 +949,14 @@ async function showScene(scene: Scene, focus = scene.focus): Promise<void> {
     const player = playerKeys(settings);
     scene = { ...scene, cast: scene.cast.filter(actor => !player.has(actorKey(actor.name))) };
     focus = focus.filter(name => !player.has(actorKey(name)));
-    const present = scene.cast.filter(actor => actor.present);
+    const present = activeSceneCast(scene, settings);
     await api.v1.tempStorage.set("grounded.scene-heading",
-        scene.cast.length ? `${scene.place || "Current scene"} · ${present.length} present` : "No tracked scene yet.");
-    const lines = scene.cast.map(actor =>
+        scene.cast.length ? `${scene.place || "Current scene"} · ` +
+            (scene.cast.filter(actor => actor.present).length > present.length
+                ? `${present.length} active · ${scene.cast.filter(actor => actor.present).length} present`
+                : `${present.length} present`) : "No tracked scene yet.");
+    const visible = [...present, ...scene.cast.filter(actor => !actor.present).slice(-8)];
+    const lines = visible.map(actor =>
         `${actor.name} · ${actor.present ? "present" : "away"}` +
         (actor.group ? ` · ${actor.group}` : "") + (actor.activity ? ` · ${actor.activity}` : "")
     );
@@ -858,6 +982,7 @@ async function refreshSceneTracker(): Promise<void> {
     }
     currentScene = scene;
     await showScene(scene, selectFocus(scene, settings, skipFocus));
+    await syncNPCArchive();
     await showStatus(scene.cast.length ? "Scene tracker refreshed from the recent story." : "No named NPC actions found in the recent story.");
 }
 
@@ -875,6 +1000,7 @@ async function clearSceneTracker(): Promise<void> {
     currentScene = scene;
     skipFocus = false;
     await showScene(scene);
+    await syncNPCArchive(false);
     await showStatus("Scene tracker cleared. New continuations will rebuild it. Refresh rereads the recent story.");
 }
 
@@ -931,6 +1057,21 @@ function panelContent(): any[] {
         { type: "text", text: "{{temp:grounded.enabled}}" },
         { type: "text", text: "{{temp:grounded.status}}" },
         checkbox("paused", "Pause Grounded for this story"),
+        { type: "collapsibleSection", title: "NPC Lorebook archive", initialCollapsed: false, content: [
+            { type: "text", text: "{{temp:grounded.npc-archive-status}}" },
+            { type: "text", text: "Opt-in, story-specific NPC state archive. Active focus uses at most 12 NPCs; additional tracked people remain archived. Saved state entries are disabled for keyword activation to avoid duplicate context and private-knowledge leakage. Authored profiles stay separate." },
+            { type: "button", text: "Enable NPC Lorebook archive", callback: enableNPCArchive, disabledWhileCallbackRunning: true },
+            { type: "button", text: "Sync NPC archives now", disabledWhileCallbackRunning: true, callback: async () => {
+                if (active) { await showStatus("Wait for the continuation to finish before syncing NPC archives."); return; }
+                if (!settings.npcLorebook) { await showStatus("Enable the NPC archive first."); return; }
+                await syncNPCArchive();
+            } },
+            { type: "button", text: "Pause NPC archive", callback: async () => {
+                await saveSettings({ npcLorebook: false });
+                await api.v1.tempStorage.set("grounded.npc-archive-status", "NPC archive paused for this story. Saved entries remain storage-only.");
+            } },
+            { type: "text", text: "Syncs after completed continuations, history navigation and script reload. After manual story edits, sync now or start the next normal continuation. Removed or reverted characters remain inactive archives so redo can restore them. Recognition uses explicit English narrative evidence and can require correction." }
+        ] },
         { type: "collapsibleSection", title: "Story time", initialCollapsed: false, content: [
             { type: "text", text: "{{temp:grounded.story-time}}" },
             { type: "text", text: "{{temp:grounded.elapsed-time}}" },
@@ -1061,6 +1202,7 @@ try {
     await showStatus("Storage is unavailable. Behavior guidance is active; random events are paused.");
 }
 await showSettings();
+await api.v1.tempStorage.set("grounded.npc-archive-status", settings.npcLorebook ? "NPC archive ready to synchronize." : "NPC Lorebook archive is off for this story.");
 await showScene(currentScene);
 await showStoryTime(currentClock);
 await api.v1.ui.register([panelExtension()]);
@@ -1074,6 +1216,7 @@ api.v1.hooks.register("onScriptsLoaded", async () => {
         currentScene = await readSceneFromDocument(currentScene, settings);
         await showScene(currentScene);
     }
+    if (!settings.paused) await syncNPCArchive();
 });
 
 api.v1.hooks.register("onGenerationRequested", async (params: any) => {
@@ -1081,6 +1224,7 @@ api.v1.hooks.register("onGenerationRequested", async (params: any) => {
     if (params.inlineGeneration || params.toolboxMode || params.scriptInitiated) return;
     active = null;
     await saveQueue;
+    if (!settings.paused) await syncNPCArchive();
     const config = { ...settings };
     if (config.paused || !config.realism && !config.events && !config.knowledgeBoundaries && !config.livingWorld) return;
     let state = cleanHistory(null);
@@ -1142,7 +1286,7 @@ api.v1.hooks.register("onContextBuilt", (params: any) => {
         .slice(-12).map((message: any) => message.content).join("\n").slice(-16000);
     let sceneHint = "";
     if (run?.scene) {
-        if (!run.scene.skipBootstrap && !run.scene.place && run.scene.cast.length < run.settings.sceneFocus) {
+        if (!run.settings.npcLorebook && !run.scene.skipBootstrap && !run.scene.place && run.scene.cast.length < run.settings.sceneFocus) {
             run.scene = readSceneProse(run.scene, prose, run.settings);
         }
         if (run.settings.realism || run.settings.livingWorld) run.focus = selectFocus(run.scene, run.settings, skipFocus);
@@ -1220,7 +1364,7 @@ api.v1.hooks.register("onGenerationEnd", async (params: any) => {
             api.v1.log("[Grounded] Could not save story time: " + errorText(error));
         }
         if (run.scene) {
-            const updated = readSceneReport(run.scene, run.stream.report, run.stream.prose, run.settings.knowledgeBoundaries);
+            const updated = run.settings.npcLorebook ? null : readSceneReport(run.scene, run.stream.report, run.stream.prose, run.settings.knowledgeBoundaries);
             const fallback = updated ?? readSceneProse(run.scene, run.stream.prose, run.settings);
             const scene = { ...fallback, focus: run.focus, turn: run.scene.turn + 1 };
             try {
@@ -1228,6 +1372,7 @@ api.v1.hooks.register("onGenerationEnd", async (params: any) => {
                 currentScene = scene;
                 skipFocus = false;
                 await showScene(scene);
+                await syncNPCArchive(false);
                 await showStatus(updated ? "Scene state updated." : scene.cast.length
                     ? "Scene state inferred from visible story text." : "No complete scene update received. Previous state kept.");
             } catch (error) {
@@ -1270,6 +1415,7 @@ api.v1.hooks.register("onHistoryNavigated", async () => {
         }
         await api.v1.tempStorage.set("grounded.last-cue", state.lastCue || "No event suggestion yet.");
         await showStatus("Event interval follows the restored story history.");
+        if (!settings.paused) await syncNPCArchive();
     } catch (error) { api.v1.log("[Grounded] History refresh failed: " + errorText(error)); }
 });
 

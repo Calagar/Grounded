@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0-alpha
+
+- Add an opt-in **NPC Lorebook archive** with stable, per-character state entries in its own category. Preserve authored profiles.
+- Separate the 2–12 active focus from the larger tracked cast. Keep managed entries storage-only and supply only active compact scene rows to context.
+- Synchronize from narrative evidence after completed continuations, history navigation, reload and before a normal continuation. Add manual synchronization and pause controls.
+- Keep reverted or removed people as inactive archives. Reuse the same entry IDs when restored. Scope recorded knowledge to the actual recipient and exclude the configured player and tracked location names.
+- Check a 14-NPC fixture with 12 active context rows, stable identities through edits and history changes, reload, permission denial, authored-profile preservation and private knowledge locally.
+- In a separate NovelAI test window, grant the archive permission and verify 14 actual Lorebook state entries with 12 active characters. Verify both scripts start successfully without model generations. Manual NPC synchronization refreshes the story clock before recording snapshot time.
+
 ## 0.3.9-alpha
 
 ### Calendar jumps and elapsed-time continuity
