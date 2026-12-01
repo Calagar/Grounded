@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.9-alpha
+
+### Calendar jumps and elapsed-time continuity
+
+- Recognize explicit English jumps in weeks, months and years, compound durations such as “a year and six months”, transitions after scene headers and paragraph breaks, and headers such as `[Time skip: 1 year]`.
+- Use calendar arithmetic for months and years when a date is known, including leap days and month-end clamping. Without a date, retain calendar duration without inventing an exact day count or fictional calendar length.
+- Show accumulated elapsed time and the latest explicit transition in the panel. Include both in generation context and mark the transition as already applied. Instruct the model to preserve the new timeline without inventing player choices or off-screen developments during a skip.
+- Save manual clock refreshes. Add **Rebuild from story text → Rebuild story clock** to reparse older jumps after an update or edit. Rebuilding replaces manual anchors at the current history point, while ordinary refresh preserves them.
+- Check calendar arithmetic, quoted/future-time exclusions, paragraph transitions, unknown-date years, repeated refresh, edits, undo, legacy-clock rebuilding and the generated context locally. No additional live model generations are included in these checks.
+- In a separate Chrome window and a new eight-NPC calendar fixture, verify that 2024-02-29 plus one year, one month and two weeks becomes 2025-04-11 with 407 elapsed days. Confirm that refresh, rebuild and page reload retain the same result. No model generation was used for this interface check.
+
 ## 0.3.8-alpha
 
 Publish the recent fixes under a distinct version so installed copies can be identified and updated. The script ID and saved settings keys are unchanged.

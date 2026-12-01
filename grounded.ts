@@ -1,4 +1,4 @@
-const VERSION = "0.3.8-alpha";
+const VERSION = "0.3.9-alpha";
 const PANEL = "grounded.panel";
 const SETTINGS_KEY = "grounded.settings.v1";
 const HISTORY_KEY = "grounded.history.v1";
@@ -49,7 +49,7 @@ type EventCue = { id: string; category: Category; title: string; direction: stri
 type Actor = { name: string; present: boolean; group: string; activity: string; knowledge: string[] };
 type Scene = { place: string; cast: Actor[]; focus: string[]; turn: number; skipBootstrap?: boolean };
 type SceneStream = { tail: string; report: string; prose: string; collecting: boolean };
-type StoryTime = { date: string; day: number | null; minute: number | null; offset: number | null; zone: string; elapsed: number; period: string };
+type StoryTime = { date: string; day: number | null; minute: number | null; offset: number | null; zone: string; elapsed: number; period: string; calendarMonths: number; lastTransition: string };
 type TimeRecord = { id: number; text: string; before: StoryTime; after: StoryTime };
 type StoryClock = { base: StoryTime; records: TimeRecord[] };
 type Run = {
@@ -176,7 +176,7 @@ function playerKeys(config: Settings): Set<string> {
 }
 
 function emptyStoryTime(): StoryTime {
-    return { date: "", day: null, minute: null, offset: null, zone: "", elapsed: 0, period: "" };
+    return { date: "", day: null, minute: null, offset: null, zone: "", elapsed: 0, period: "", calendarMonths: 0, lastTransition: "" };
 }
 
 function validStoryDate(value: string): boolean {
@@ -193,7 +193,9 @@ function cleanStoryTime(value: any): StoryTime {
         offset: Number.isInteger(value?.offset) && Math.abs(value.offset) <= 840 ? value.offset : null,
         zone: sceneField(value?.zone, 60),
         elapsed: typeof value?.elapsed === "number" && Number.isFinite(value.elapsed) && value.elapsed >= 0 ? value.elapsed : 0,
-        period: sceneField(value?.period, 30)
+        period: sceneField(value?.period, 30),
+        calendarMonths: Number.isSafeInteger(value?.calendarMonths) && value.calendarMonths >= 0 && value.calendarMonths <= 120000 ? value.calendarMonths : 0,
+        lastTransition: sceneField(value?.lastTransition, 160)
     };
 }
 
@@ -234,25 +236,88 @@ function parseUtcOffset(value: string): number | null {
     return (match[1] === "-" ? -1 : 1) * (hours * 60 + minutes);
 }
 
-function readTimeEvidence(value: StoryTime, prose: string): StoryTime {
+function advanceCalendarTime(value: StoryTime, months: number): StoryTime {
+    if (!value.date) return value.calendarMonths + months <= 120000
+        ? { ...value, day: null, calendarMonths: value.calendarMonths + months } : value;
+    const [year, month, day] = value.date.split("-").map(Number);
+    const target = new Date(Date.UTC(year, month - 1 + months, 1));
+    if (year < 100) target.setUTCFullYear(year, month - 1 + months, 1);
+    const lastDay = new Date(target.getTime());
+    lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+    target.setUTCDate(Math.min(day, lastDay.getUTCDate()));
+    const date = target.toISOString().slice(0, 10);
+    if (!validStoryDate(date)) return value;
+    return advanceStoryTime(value, (target.getTime() - Date.parse(value.date + "T00:00:00Z")) / 60000);
+}
+
+function elapsedStoryTime(time: StoryTime): string {
+    const parts: string[] = [];
+    if (time.calendarMonths) {
+        const years = Math.floor(time.calendarMonths / 12);
+        const months = time.calendarMonths % 12;
+        if (years) parts.push(`${years} calendar year${years === 1 ? "" : "s"}`);
+        if (months) parts.push(`${months} calendar month${months === 1 ? "" : "s"}`);
+    }
+    const days = Math.floor(time.elapsed / 1440);
+    const hours = Math.floor(time.elapsed % 1440 / 60);
+    const minutes = time.elapsed % 60;
+    if (days) parts.push(`${days} day${days === 1 ? "" : "s"}`);
+    if (hours) parts.push(`${hours} hour${hours === 1 ? "" : "s"}`);
+    if (minutes || !parts.length) parts.push(`${minutes} minutes`);
+    return "Explicit elapsed time: " + parts.join(" + ") +
+        (time.calendarMonths ? " (calendar duration retained; exact days unknown)" : "");
+}
+
+function readTimeBlock(value: StoryTime, prose: string): StoryTime {
     let next = { ...value };
     const numbers: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5,
         six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, sixty: 60 };
-    // Advance only completed, explicit transitions at the start of narration.
-    // Dialogue, promises and estimates such as "it takes two hours" are ignored.
-    const transition = /^\s*(?:(?:after\s+)?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)\s+(minutes?|hours?|days?)\s+(?:later|pass(?:es|ed)?|have passed|had passed)|the next (morning|day|evening)|a moment later)\b/i.exec(prose);
-    if (transition?.[1]) {
-        const number = Number(transition[1]);
-        const amount = Number.isFinite(number) ? number : numbers[transition[1].toLowerCase()];
-        const scale = /^day/i.test(transition[2]) ? 1440 : /^hour/i.test(transition[2]) ? 60 : 1;
-        if (Number.isFinite(amount) && amount >= 0 && amount * scale <= 5256000) next = advanceStoryTime(next, Math.round(amount * scale));
-    } else if (transition?.[3]) {
+    const heading = /^\s*\[([^\]\n]{1,500})\]/.exec(prose)?.[1];
+    const amountPattern = "(?:\\d+(?:\\.\\d+)?|half (?:a|an)|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)";
+    const durationPattern = `${amountPattern}\\s+(?:minutes?|hours?|days?|weeks?|months?|years?)`;
+    const durationList = `${durationPattern}(?:\\s+(?:and\\s+)?${durationPattern}){0,3}`;
+    const explicitSkip = heading && /^(?:time\s*(?:skip|jump)|elapsed)\s*:/i.test(heading);
+    const narrative = heading ? prose.slice(prose.indexOf("]") + 1).trimStart() : prose.trimStart();
+    if (heading && !explicitSkip && narrative) {
+        return readTimeBlock(readTimeBlock(value, "[" + heading + "]"), narrative);
+    }
+    const directive = explicitSkip ? heading!.replace(/^[^:]+:\s*/, "").trim() : "";
+    const transition = new RegExp(`^(?:(${durationList})\\s+(?:later|pass(?:es|ed)?|(?:has|have|had) passed)\\b|after\\s+(${durationList})\\b|the next (morning|day|evening)\\b|a moment later\\b)`, "i").exec(narrative);
+    const bareSkip = directive ? new RegExp(`^(${durationList})(?:\\s+later)?$`, "i").exec(directive)?.[1]
+        : heading ? new RegExp(`^(${durationList})\\s+later$`, "i").exec(heading)?.[1] : undefined;
+    // Quoted dialogue, future plans and references such as "a year ago" are not transitions.
+    const future = transition && /^\s*[,.:]?\s*(?:I|we|you|he|she|they)\s+(?:will|would|might|could|plan|hope|expect)\b/i.test(narrative.slice(transition[0].length));
+    const duration = bareSkip || (!future && (transition?.[1] || transition?.[2]));
+    if (duration) {
+        const steps: { amount: number; unit: string }[] = [];
+        const token = new RegExp(`(${amountPattern})\\s+(minutes?|hours?|days?|weeks?|months?|years?)`, "gi");
+        for (const match of duration.matchAll(token)) {
+            const text = match[1].toLowerCase();
+            const number = Number(text);
+            const amount = text.startsWith("half ") ? 0.5 : Number.isFinite(number) ? number : numbers[text];
+            const unit = match[2].toLowerCase().replace(/s$/, "");
+            steps.push({ amount, unit });
+        }
+        const valid = steps.length && steps.every(({ amount, unit }) => Number.isFinite(amount) && amount >= 0 && amount <= 10000 &&
+            (!/^(?:year|month)$/.test(unit) || Number.isInteger(amount * (unit === "year" ? 12 : 1))));
+        if (valid) {
+            for (const { amount, unit } of steps) {
+                if (unit === "year" || unit === "month") {
+                    const advanced = advanceCalendarTime(next, amount * (unit === "year" ? 12 : 1));
+                    if (amount && advanced === next) return value;
+                    next = advanced;
+                }
+                else next = advanceStoryTime(next, Math.round(amount * ({ minute: 1, hour: 60, day: 1440, week: 10080 }[unit] || 1)));
+            }
+            next.lastTransition = steps.map(({ amount, unit }) => `${amount} ${unit}${amount === 1 ? "" : "s"}`).join(" + ");
+        }
+    } else if (!future && transition?.[3]) {
         next = advanceStoryTime(next, 1440);
         next.minute = null;
         next.period = transition[3].toLowerCase();
+        next.lastTransition = "the next " + next.period;
     }
-    const heading = /^\s*\[([^\]\n]{1,500})\]/.exec(prose)?.[1];
-    if (!heading) return next;
+    if (heading && !explicitSkip && !bareSkip) {
     const date = /\b\d{4}-\d{2}-\d{2}\b/.exec(heading)?.[0];
     const day = /\bDay\s+(\d{1,6})\b/i.exec(heading);
     const offsetText = /\b(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?\b/i.exec(heading)?.[0];
@@ -276,6 +341,22 @@ function readTimeEvidence(value: StoryTime, prose: string): StoryTime {
     } else {
         const period = /\b(early morning|late morning|morning|afternoon|evening|midnight|noon|night)\b/i.exec(heading)?.[1];
         if (period) { next.period = period.toLowerCase(); next.minute = null; }
+    }
+    }
+    return next;
+}
+
+function readTimeEvidence(value: StoryTime, prose: string): StoryTime {
+    // Recognize explicit transitions at paragraph/line starts, including after scene headers.
+    // Keep multi-line quotations from turning quoted durations into elapsed time.
+    let next = { ...value };
+    let quoted = false;
+    for (const line of prose.split(/\r?\n/)) {
+        const beforeQuote = quoted;
+        for (const character of line) {
+            if (character === '"' || character === "“" || character === "”") quoted = !quoted;
+        }
+        if (!beforeQuote && !/^\s*[>"“]/.test(line)) next = readTimeBlock(next, line);
     }
     return next;
 }
@@ -335,7 +416,25 @@ async function scanStoryTime(clock: StoryClock): Promise<StoryClock> {
 async function showStoryTime(clock: StoryClock): Promise<void> {
     const time = storyClockTime(clock);
     await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
-    await api.v1.tempStorage.set("grounded.elapsed-time", "Explicit elapsed time: " + time.elapsed + " minutes");
+    await api.v1.tempStorage.set("grounded.elapsed-time", elapsedStoryTime(time));
+    await api.v1.tempStorage.set("grounded.last-time-transition", time.lastTransition ? "Latest time transition: " + time.lastTransition : "No explicit time transition yet.");
+}
+
+async function refreshStoryClock(rebuild = false): Promise<void> {
+    if (active) {
+        await showStatus("Wait for the continuation to finish before changing the story clock.");
+        return;
+    }
+    const clock = await scanStoryTime(rebuild ? { base: emptyStoryTime(), records: [] } : currentClock);
+    try { await api.v1.historyStorage.set(CLOCK_KEY, clock); }
+    catch (error) {
+        await showStatus("Could not save story time: " + errorText(error));
+        return;
+    }
+    currentClock = clock;
+    await showStoryTime(clock);
+    await showStatus(rebuild ? "Story clock rebuilt from narrative text. Previous manual anchors were replaced."
+        : "Story clock refreshed and saved.");
 }
 
 async function setStoryTime(): Promise<void> {
@@ -350,7 +449,7 @@ async function setStoryTime(): Promise<void> {
         await showStatus("Use date YYYY-MM-DD, time HH:mm and offset such as +02:00.");
         return;
     }
-    const time: StoryTime = { date, day: null, minute: wall ? Number(wall[1]) * 60 + Number(wall[2]) : null,
+    const time: StoryTime = { ...emptyStoryTime(), date, day: null, minute: wall ? Number(wall[1]) * 60 + Number(wall[2]) : null,
         offset, zone: sceneField(clockDraft.zone, 60), elapsed: 0, period: "" };
     const observed = await scanStoryTime(currentClock);
     currentClock = { base: time, records: observed.records.map(row => ({ ...row, before: { ...time }, after: { ...time } })) };
@@ -835,11 +934,13 @@ function panelContent(): any[] {
         { type: "collapsibleSection", title: "Story time", initialCollapsed: false, content: [
             { type: "text", text: "{{temp:grounded.story-time}}" },
             { type: "text", text: "{{temp:grounded.elapsed-time}}" },
-            { type: "button", text: "Refresh story time", disabledWhileCallbackRunning: true, callback: async () => {
-                currentClock = await scanStoryTime(currentClock);
-                await showStoryTime(currentClock);
-            } },
-            { type: "text", text: "Reads explicit scene headers and elapsed-time transitions. A continuation alone does not advance the clock." },
+            { type: "text", text: "{{temp:grounded.last-time-transition}}" },
+            { type: "button", text: "Refresh story time", disabledWhileCallbackRunning: true, callback: () => refreshStoryClock() },
+            { type: "text", text: "Reads explicit scene headers and English transitions in minutes, hours, days, weeks, months and years. A continuation alone does not advance the clock." },
+            { type: "collapsibleSection", title: "Rebuild from story text", initialCollapsed: true, content: [
+                { type: "text", text: "Use this after updating the time parser or editing older time jumps. Rereads the whole story and replaces manual clock anchors at this history point. Story text is unchanged." },
+                { type: "button", text: "Rebuild story clock", disabledWhileCallbackRunning: true, callback: () => refreshStoryClock(true) }
+            ] },
             { type: "collapsibleSection", title: "Set a time anchor", initialCollapsed: true, content: [
                 ...(["date", "time", "offset", "zone"] as const).map(key => ({
                     type: "textInput", id: `grounded.clock.${key}`, label: {
@@ -1057,8 +1158,10 @@ api.v1.hooks.register("onContextBuilt", (params: any) => {
         message.role === "system" && String(message.content || "").includes(PLAYER_HANDOFF));
     const handoff = !handoffAlreadyPresent ? playerHandoff(config) : "";
     const clock = run?.clock ?? currentClock;
-    const timeHint = "[GROUNDED_STORY_TIME]\n" + formatStoryTime(storyClockTime(clock)) +
-        "\nPreserve story time, time zone, travel duration and date order. Advance only for established elapsed time or an explicit scene transition, never just because a new reply begins. Convert local times through their UTC offsets. Unspecified dates or offsets stay unknown. A time-zone change alone does not consume time. No invented time jump; leave the player's next choice open.\n[/GROUNDED_STORY_TIME]";
+    const time = storyClockTime(clock);
+    const timeHint = "[GROUNDED_STORY_TIME]\n" + formatStoryTime(time) + "\n" + elapsedStoryTime(time) +
+        (time.lastTransition ? "\nLatest explicit transition, already applied: " + time.lastTransition + ". Do not apply it again." : "") +
+        "\nUse this current time after established jumps, including months and years. Do not snap back to the earlier scene or treat a year as a day. Preserve elapsed time when referring to meetings, anniversaries and established events. Do not invent birthdays, relationship changes, knowledge transfers or player decisions during a skipped interval. Advance only for established elapsed time or an explicit scene transition, never because a reply begins. Convert local times through explicit UTC offsets. Unspecified dates and offsets stay unknown. A zone change alone consumes no time. Leave the player's next choice open.\n[/GROUNDED_STORY_TIME]";
     const timeAlreadyPresent = messages.some((message: any) => message.role === "system" &&
         String(message.content || "").includes("[GROUNDED_STORY_TIME]"));
     const addition = [guidanceAlreadyPresent ? "" : content, sceneHint, acousticHint,
