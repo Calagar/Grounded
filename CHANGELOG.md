@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.3-alpha — 2026-12-04
+
+This release promotes the tested 0.5.3-dev.3 implementation with an alpha version label. The previous public release was 0.3.9-alpha. Script identity and existing storage keys remain unchanged.
+
+### Added
+
+- An experimental, separately configurable reply check for NPC information access and player control. New prose is buffered for one additional GLM 4.6 review request, then released, minimally corrected through validated exact edits, or retained as a held draft for author review. The extra request adds allowance use and display latency.
+- Individual knowledge/perception guidance distinguishes private author facts, internal thoughts, actual disclosures and broad versus specific information. Closed soundproof spaces and private music remain separate from audible sources.
+- Story day, weekday, full calendar date, local time and UTC-offset display; partial manual anchors and clearer elapsed-time evidence. Midnight, next-day, overnight and long-skip handling preserve unknown dates and expire stale presence/tasks where supported.
+- Optional NPC Lorebook state archives, with a 2–12 active focus target and inactive historical records. Managed archive entries stay disabled for ordinary keyword activation; authored character entries remain separate.
+- POI/place and explicit-route tracking, optional managed place archives, visual map sheets, local PNG/JPEG/WebP backgrounds, draggable/keyboard-adjustable markers, quick place editing and layout JSON backup/restore. Maps work with arbitrary story settings and custom place types.
+- Event status, manual request/cancel controls and a drought guard to avoid long waits for a direction. Gradual relationship pacing and established-romance-only controls are independent of realism.
+- A detailed English [illustrated guide](docs/User-Guide.md), public runtime tests and a [verification report](docs/TEST-REPORT.md).
+
+### Fixed and improved
+
+- Preserve a persistent JSX map mount while controls/details update, addressing missing mount callbacks during dragging and editing. Geometry changes cancel an uncommitted drag.
+- Raise image limits to 8 MiB each / 12 MiB combined, retaining dimension and aspect-ratio checks. A 3.09 MiB PNG passed actual import, save and reload.
+- Give unnamed people descriptive temporary identities; reject reported false names such as Please, We'll, Just and Got while retaining legitimate names such as Will, May and Grace. Support clearer shared actions, separate rooms and paired returns.
+- Improve player-boundary instructions for repeated speech, assumed acceptance, unsolicited actions and DO/SAY handling. Narrow reply checking to reduce unnecessary changes to ordinary NPC reactions.
+- Correct reactive preset/focus controls, tracker reset behavior, clock/offset arithmetic and conditional or recalled information being mistaken for new knowledge.
+- Keep accepted prose authoritative for scene/event progression. Hold review failures without silently releasing unchecked text, retain the latest unresolved draft, and ignore late results after history navigation.
+
+### Alpha notes
+
+Local verification: 14 suites / 107 reported groups and the cached NovelAI parser pass. Scoped GLM/Xialong observations, map interactions and image reload tests are described in the report. Earlier player-action misses and overcorrection remain relevant limitations; the model is not guaranteed to follow every boundary. Maximum combined image storage and unrestricted prose understanding are not established. The alpha label reflects these limits.
+
 ## 0.3.9-alpha
 
 ### Calendar jumps and elapsed-time continuity
@@ -74,3 +101,4 @@ Remove the superseded 0.3.7 download files from the default branch. The previous
 - 61 local checks passed.
 - Three live Xialong runs on 0.3.7-alpha produced clean continuations in an eight-NPC story. The tracker still showed eight characters and kept the private code scoped to its recipient.
 - Both GLM 4.6 and Xialong passed live player-control, private-knowledge, and acoustic-isolation checks on earlier 0.3.x builds. The final bookkeeping change was tested live on Xialong.
+

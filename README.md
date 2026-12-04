@@ -1,73 +1,69 @@
 <img src="assets/grounded-logo.png" width="128" height="128" alt="Grounded logo">
 
-# Grounded 0.3.9 for NovelAI
+# Grounded — NPC Behavior & Events
 
-**PUBLIC STABLE VERSION: 0.3.9-alpha**
+**0.5.3-alpha · A native NovelAI script for more consistent Text Adventure and Storyteller scenes.**
 
-This README describes the public 0.3.9-alpha build. The download files below contain that version.
+Grounded gives NovelAI a compact account of who is present, what NPCs are doing, who is talking to whom, what each person has learned, and how much story time has passed. Optional events and relationship pacing help the world keep moving while you control your own character.
 
-Grounded adds NPC continuity and scene direction to NovelAI. It tracks who is present, which characters are interacting, what they are doing, and what they have actually learned. It can steer the next continuation toward a specific NPC-to-NPC exchange while leaving the player in control of their own character.
+**[Download the script](https://raw.githubusercontent.com/Calagar/Grounded/main/Grounded-NPC-Behavior-and-Events-v0.5.3-alpha.naiscript)** · **[Illustrated user guide](docs/User-Guide.md)** · **[What changed](CHANGELOG.md)** · **[Verification and known limits](docs/TEST-REPORT.md)**
 
-Grounded 0.3.9-alpha includes NPC scene guidance, individual knowledge boundaries, player-control instructions, optional world events, and story time with calendar-aware month/year jumps. See the [0.3.9 changelog](CHANGELOG.md).
+## Install or update
 
-## Install
+1. Save the complete `.naiscript` file from the download link.
+2. In NovelAI, open **User Scripts → Import**. Use **To My Account** for all stories or **To This Story** for one story. From the dashboard, imports go to account scripts.
+3. Accept the update to the existing Grounded script. Keep one effective copy enabled; a story-specific copy can override the account version.
+4. Save your story and reload its page. Open **Grounded** in the editor toolbar and check for **0.5.3-alpha**.
+5. Under **Detailed settings → Character & world notes**, enter your player-controlled character name(s). Set **Character focus** between 2 and 12.
 
-1. Download [Grounded 0.3.9-alpha](https://raw.githubusercontent.com/Calagar/Grounded/main/Grounded-NPC-Behavior-and-Events-v0.3.9-alpha.naiscript). Use the file's **Download raw file** button on GitHub.
-2. In NovelAI, open **User Scripts → Import**. Choose **To This Story** for one story or **To My Account** for all stories.
-3. Enable Grounded and open its panel in the story editor. If NovelAI offers to update an existing copy, accept the update and keep one Grounded instance active in the story.
-4. To update an existing copy manually, replace the entire **Code** tab with the complete [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.3.9-alpha.js). Check that the final line is `// GROUNDED_FULL_SOURCE_END: 0.3.9-alpha` before saving. Also set **Info → Version** to **0.3.9-alpha**. Look for `[Grounded 0.3.9-alpha] Ready.` in **Logs** after saving.
+If you update through the Code tab, replace its entire contents with the [editor-only JavaScript](Grounded-EDITOR-ONLY-v0.5.3-alpha.js), set the Info version to `0.5.3-alpha`, and check the final source marker. Importing the complete file is simpler.
 
-Grounded is a native NovelAI script. It requires no browser companion, API key, or extra model calls.
+No Tampermonkey extension or personal API key is required. Existing script IDs and storage keys are preserved. Export a native story backup before changing scripts or rebuilding stored state.
 
-## Features
+## What it does
 
-| Feature | What it does |
+| Feature | How it helps |
 | --- | --- |
-| **Larger scenes and NPC initiative** | Set a focus target of 2–12 characters, with eight by default. Grounded can steer a pair of existing NPCs toward a brief exchange or shared task while other groups continue in the background. |
-| **Scene tracker** | Shows present and absent characters, inferred conversation groups, ongoing activities, and the next NPC pair. Use **Change next NPC focus** to offer the model a different pair. |
-| **Who knows what** | Shows information recorded for individual characters and how they learned it. Private thoughts and conversations stay scoped to established witnesses or recipients. A closed, fully soundproof boundary blocks speech, muffled voices, and knocks from the other side. |
-| **Living world and optional events** | NPCs can pursue independent work, search, contact one another, and send or receive messages through credible channels. Thirty-five optional event templates apply the selected cadence, categories, and stakes. |
-| **Character continuity** | Guidance carries established emotions, relationships, injuries, obligations, and consequences forward from the supplied story context. NPCs act on their own motives and information. |
-| **Player control** | The user supplies the player character's dialogue and voluntary choices. Grounded directs the model to stop the narrative when the next decision belongs to the player. |
-| **Story-specific controls** | Choose Quiet, Balanced, Active, or Busy, pause Grounded for one story, or expand the detailed settings. The panel includes event pacing, violence and consequences, relationship options, and optional context notes. |
-| **Story time** | Track explicit dates, local times, numbered story days and elapsed-time transitions. Set a manual time anchor and UTC offset, refresh from the story, and keep the clock aligned with history. |
+| Scene tracker | Tracks evidenced presence, exits, activities and conversations. Refresh after manual edits; Clear starts tracking fresh at the current history point. |
+| Group scenes | Supports a 2–12-character focus target, smaller conversation pairs and background tasks. Unnamed people receive temporary descriptive identities instead of words such as “Please” or “We'll.” |
+| Individual knowledge | Distinguishes author information, private thoughts, witnessed actions and actual disclosures. Broad information such as “hospitality” does not establish a specific former job. |
+| Perception and player control | Adds boundaries for distance, closed soundproof rooms, private music, player speech and voluntary player actions. |
+| Experimental reply check | Buffers a proposed reply, asks a separate checker about unsupported knowledge or player control, then releases it, applies validated minimal edits, or holds the draft for review. |
+| Story clock | Shows weekday, calendar date, relative story day, time, explicit UTC offset and elapsed time. Follows supported midnight, next-day, month and year transitions. |
+| Events and relationships | Offers Quiet/Balanced/Active/Busy profiles, event requests, cooldowns and a drought guard. Gradual romance and established-romance-only controls are independent of realism. |
+| NPC Lorebook archives | Optionally stores Grounded-managed NPC state and refreshes it with narrative history. Authored character entries remain separate. |
+| Places and visual maps | Tracks POIs and explicit routes. Import an image, add sheets, drag markers, edit places and back up the layout as JSON. |
+| History and pause | Reconciles supported state with Undo/Redo/Retry. Pause stops guidance and response checking without deleting stored data. |
 
-## Story time and time zones
+![Story clock in the Grounded panel](docs/images/Grounded-guide-overview.png)
 
-Open **Grounded → Story time** to see the current date or story day, local time and UTC offset. **Refresh story time** rereads the story. The clock advances when a supported transition establishes elapsed time. The panel also shows accumulated elapsed time and the latest recognized transition. These are supplied to the model as already applied, so a year-long skip remains part of the current timeline.
+## A practical first session
 
-Supported transitions include `One year later,`, `A year has passed.`, `After a year and six months,`, `Two weeks later,`, and `[Time skip: 1 year]`. Transitions can follow a scene header or start a new paragraph. Calendar months and years use the known date, including leap days and month-end clamping. If no date is established, Grounded retains the calendar duration instead of assuming 30-day months, 365-day years, or a fictional calendar.
+Create a **Text Adventure** story in that mode from the start. Establish your location and describe a few NPCs performing clear activities. Open Grounded and refresh the scene tracker. Use **DO** for your actions or private thoughts and **SAY** for spoken words. A normal continuation can leave the player silent while NPCs and the environment respond.
 
-Other supported examples include a scene header such as `[Location: Depot | 2026-12-31 | 23:50 UTC+02:00]`, a transition such as `Twenty minutes later, Mira returns.`, and a fictional header such as `[Festival | Day 2 | Morning]`. Refreshing the same text keeps the elapsed time stable. Changing only the offset, for example `[Time zone: UTC-05:00]`, converts the local time while preserving the instant.
+For a larger scene, increase Character focus to 12 and establish all twelve people in the narrative. This is a focus target, not a guarantee that every continuation mentions everyone. Use **Change next NPC focus** to vary the conversation. Under **Who knows what**, inspect disclosures rather than assuming every active Lorebook fact is known to every NPC.
 
-To supply or correct the time, open **Set a time anchor**, enter the date as **YYYY-MM-DD**, local time as **HH:mm** and an offset such as **+02:00**, then press **Set story time**. A region name can be recorded as a label. Enter the appropriate offset when daylight saving changes. Region labels such as **America/New_York** do not calculate daylight saving automatically.
+Enable random events and choose a world profile if you want more initiative. **Request event next** queues a direction for your next normal continuation; it does not generate automatically. Relationship controls slow new romance or restrict it to established partners.
 
-After updating from an older clock parser or editing older time jumps, open **Rebuild from story text → Rebuild story clock** to reparse the whole narrative. This replaces manual clock anchors at the current history point and leaves story text unchanged. Ordinary **Refresh story time** preserves anchors and saves its result.
+## Time, archives and maps
 
-Unknown dates and times stay unspecified until the story or a manual anchor establishes them. Time parsing supports explicit English transitions and numeric headers. Dialogue, future plans and references such as “one year ago” do not advance the clock. General recaps, Memory or Lorebook entries, and unsupported phrasing can require a manual anchor. The clock does not calculate character ages, relationship changes or events during a skip. The clock adds a short continuity instruction to the generation context. The new panel and script startup were checked in NovelAI, and the calendar calculations were tested locally.
+Use explicit time evidence such as `[Time: 2026-12-31 23:50 UTC+02:00]`, “The next morning,” or “One year later.” **Set a time anchor** corrects known fields; **Rebuild story clock** replays supported narrative evidence. Ordinary continuations do not add a fixed number of minutes. Region labels do not automatically calculate daylight saving.
 
-## How tracking works
+NPC and place Lorebook exports are opt-in. Grounded-managed state entries are disabled for normal keyword activation, avoiding automatic insertion of every archive and private note into context. Sync after manual edits; removed sources can leave inactive records for later restoration.
 
-Grounded reads the available narrative and looks for explicit evidence about named characters, actions, and information paths. It stores the resulting scene and event progression with the story's history, so undo and retry can return to earlier state. It adds the current scene, a possible NPC focus, and perception rules to the model's context for the next normal continuation.
+![Visual map with editable place markers](docs/images/Grounded-guide-map.png)
 
-When a story has no stored cast, Grounded reads its recent text after loading to populate the tracker. **Refresh scene tracker** rebuilds and saves the tracker from the recent text without generating. **Clear scene tracker** empties the cast, groups, focus and recorded knowledge for this point in story history. After clearing, new continuations rebuild the cast. Use Refresh to reread the existing story explicitly. Both controls wait until generation finishes.
+Under **POI map & places**, choose **Import map image** for PNG/JPEG/WebP, then drag markers to position them. Use **Add a place** and **Edit place details** for quick editing. **More map options** contains sheets, the sample map, route labels, exact coordinates and layout JSON import/export. Moving a marker edits the author map; it does not move a character in the narrative.
 
-Enter the player character's name under **Detailed settings → Character & world notes → Player-controlled character name(s)**. Separate multiple names with commas or semicolons. Grounded excludes those names from the NPC tracker and focus pairs, and repeats the named player boundary at the end of its context instructions.
+Images allow up to **8 MiB each / 12 MiB combined**, across up to eight sheets, subject to dimension and aspect-ratio checks. One 3.09 MiB PNG passed live import, save and reload. The maximum combined case is not yet established. Image contents are not automatically interpreted as places or routes, and backgrounds are not added to model context.
 
-Recognition includes past-tense actions, full names, visible reactions and short interjections between a name and its action. In a live check of the earlier tracker fix, refreshing recognized Benimaru, Rimuru and Shion in the current scene, with activities and an NPC focus pair.
+## Reply checking and alpha limitations
 
-Grounded keeps this bookkeeping in the panel. The model is asked to write prose and dialogue only. Recognizable bookkeeping from earlier builds is filtered from the model's context when scene tracking is active.
+The optional reply check uses **one additional GLM 4.6 script-generation request per checked reply**, including when Xialong writes the main continuation. This uses NovelAI's script allowance and delays display. If checking cannot resolve a reply, inspect its status and **View held reply**; a held draft is available for author review rather than silently released.
 
-The fallback that extracts names and activities is tuned for straightforward English prose. Group size is a pacing target, and subtle or off-screen facts can be missed if the available text does not establish them. The model still writes the story, so review important decisions and knowledge boundaries as you play.
+GLM 4.6 and Xialong received scoped Text Adventure checks. The checker has missed a player action and has overcorrected a harmless NPC reaction; its rules were subsequently narrowed. Neither model is guaranteed to follow every boundary. Detection is strongest with explicit English narrative evidence. The script does not infer a complete world simulation, calculate every consequence during a time skip, or make all NPCs perfectly autonomous.
 
-## Tested models
-
-| Model | Live Text Adventure checks |
-| --- | --- |
-| **Xialong** | Two live runs with the shorter prompt kept the secret code and left the player's dialogue and voluntary actions to the player. In one run, an NPC made an unsupported claim about who had access to the code. |
-| **GLM 4.6** | One live run with the same input kept the secret code and left the player's dialogue and voluntary actions to the player. |
-
-The eight-NPC tracker retained all eight characters. The new code used for the test did not appear in **Who knows what**. Grounded's visible instructions occupied about **985 tokens** in the live contexts when counted with the GLM-4.6 tokenizer. The NovelAI **User Script** count can also reflect model-specific system text. Long story notes and scene state can increase the context cost.
+For a bug report, include the version, model, story mode, relevant setting, your submitted input and the offending new output. Use a short fictional or redacted example. See the [complete guide](docs/User-Guide.md) for all controls and troubleshooting.
 
 ## License
 

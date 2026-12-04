@@ -1,0 +1,200 @@
+{
+  "version": "0.5.3-alpha",
+  "node": "v24.22.3",
+  "generatedAtUTC": "2026-12-04T15:41:52.918Z",
+  "suites": [
+    {
+      "file": "anonymous.test.mjs",
+      "passed": true,
+      "checks": [
+        "reported dialogue openers are not names, including curly apostrophes and old cached entries",
+        "explicit unnamed people receive temporary descriptive labels without guessing gender",
+        "a definite reference updates one person and a clear second introduction remains distinct",
+        "ambiguous references do not select a random person or merge strangers between places",
+        "an attributed self-introduction replaces the temporary label without duplicating the person",
+        "introductions and later named actions follow their narrative order within one paragraph",
+        "unattributed and quoted speech cannot create or rename an anonymous person",
+        "temporary labels are scene references, excluded from persistent identity archives and spoken-name directions",
+        "legitimate names that are also common words remain recognized"
+      ]
+    },
+    {
+      "file": "clock-ui.test.mjs",
+      "passed": true,
+      "checks": [
+        "calendar, story day and clock appear before map/archive controls",
+        "midnight and next morning survive refresh, reload, edit, undo and redo without double counting",
+        "manual story-day anchor advances across midnight and rebuild restores source without editing it",
+        "fictional day counters work without inventing a calendar or exact morning time",
+        "failed or invalid clock saves preserve the previous visible clock",
+        "a partial manual correction retains the known date, local time and zone",
+        "ordinary, preview and empty continuations do not invent elapsed time or dates"
+      ]
+    },
+    {
+      "file": "clock.test.mjs",
+      "passed": true,
+      "checks": [
+        "calendar years/months, leap days, month ends, weeks, compound durations, unknown-date years, headers, paragraph transitions, quote/future exclusion, repeat refresh, editing and undo.",
+        "dates, midnight, year boundary, fixed UTC offsets, fictional days, unknown time, quiet turns, speech, repeated refresh, edited transitions, manual anchors and undo.",
+        "readable calendar/year/month/weekday, relative story days, next/following/overnight transitions, midnight stamps, natural dates, AM/PM/noon, date-only uncertainty and zone-safe day counting.",
+        "bare UTC/GMT anchors, zero-time zone conversion, UTC year/leap-day rollovers, fractional offsets and unknown-date/offset safety."
+      ]
+    },
+    {
+      "file": "continuity.test.mjs",
+      "passed": true,
+      "checks": [
+        "a bounded final continuity cue preserves the submitted player turn and native assistant prefill",
+        "source edits update presence and clock; a separate story inherits neither",
+        "dry context previews, paused, inline and unrelated requests add no final author turn",
+        "a native control-only response, at every stream split, preserves the queued event and counters",
+        "actual prose containing a quoted control token still completes and advances once",
+        "a hypothetical or remembered disclosure cannot give an NPC a real private code"
+      ]
+    },
+    {
+      "file": "events.test.mjs",
+      "passed": true,
+      "checks": [
+        "a selected event asks for an observable development rather than an optional suggestion",
+        "the anti-drought guard bounds eligible failed draws",
+        "request event next bypasses cooldown without a background generation",
+        "the panel explains the cooldown",
+        "gradual romance remains active with realism and the other modules disabled",
+        "instant attraction from gifts, fame and performance is explicitly constrained",
+        "established romance only is independent and preserves existing relationships",
+        "cooldown counts completed continuations and resets after a supplied direction",
+        "zero chance stays off automatically even with the drought guard",
+        "cancelled and empty generations preserve a queued event and counters",
+        "preview and inline/toolbox/background requests do not roll or consume an event",
+        "all categories disabled and violence limits also apply to requested events",
+        "independent chance mode permits a drought, but the guard caps the same seeds",
+        "history restoration repeats the same selection without losing pacing state",
+        "romance mode precedence and persistence do not silently disable the guard",
+        "romance-only mode still enforces the nonsexual setting when adult themes are off",
+        "an author can cancel a queued event without consuming the cooldown",
+        "Text Adventure DO/SAY and Storyteller inputs retain one final event direction after player boundaries",
+        "a quiet hall does not draw unavailable-witness, reply, stale-search, shift or closing templates without their prerequisites",
+        "an established unavailable witness can become an eligible source",
+        "event direction uses an established local NPC activity as its anchor",
+        "concrete practical events use present NPCs without assigning the player or an absent actor a task",
+        "an ephemeral author cue precedes the native assistant prefill without changing submitted actions or document text",
+        "player handoff covers repeated speech and coercive invitations without changing the user turn",
+        "a peaceful scene cannot request unsupported crime or violence even under Brutal settings",
+        "current criminal threats enable proportionate events while lethal and betrayal prerequisites remain separate",
+        "negated quoted offscreen old and resolved threats do not license a new violent event",
+        "Will and May remain real actor names when evaluating present threats"
+      ]
+    },
+    {
+      "file": "feature-audit.test.mjs",
+      "passed": true,
+      "checks": [
+        "all-off and paused modes leave generation messages and archive stores alone",
+        "world and brutal presets retain the mounted panel and independent relationship settings",
+        "reactive controls follow presets and archive focus changes through current-value storage bindings",
+        "overnight expires old presence and tasks, retaining private archived knowledge without activating it",
+        "cleared tracker remains cleared with NPC archives after reload until an explicit refresh",
+        "a cleared source stays cleared when native reload or Lorebook changes replace history storage",
+        "active generation blocks destructive tracker and clock controls",
+        "map editing and history do not change manual clock anchors or player position",
+        "story settings, secrets, clock anchors and maps are isolated between runtimes"
+      ]
+    },
+    {
+      "file": "followup.test.mjs",
+      "passed": true,
+      "checks": [
+        "a new interaction releases the previous partner",
+        "departure from the actual location clears presence and partner",
+        "a quoted multiline location is not a scene transition",
+        "deleting every paragraph clears the clock",
+        "editing a time jump older than forty paragraphs refreshes the clock",
+        "rewriting all paragraph identities does not count the same jump twice",
+        "leaving an object does not establish a departure",
+        "an explicitly shared departure applies to both named actors",
+        "quotes spanning paragraphs cannot create actors, time jumps or map places",
+        "quoted emoji preserves later header positions",
+        "literal quoted values in unquoted map headers are preserved",
+        "a long skip inside one multi-paragraph section expires earlier tasks",
+        "manual clock anchors survive refresh, earlier edits, reload and later appended transitions",
+        "removing and restoring a source jump restores the clock without accumulation"
+      ]
+    },
+    {
+      "file": "knowledge-review.test.mjs",
+      "passed": true,
+      "checks": [
+        "a streamed reply is withheld until one review completes, then released exactly once",
+        "exact minimal replacements handle multiple domains without a hardcoded name or profession list",
+        "the checker receives author canon separately from the actual current user input and tracked knowledge",
+        "malformed, ambiguous, overlapping and unresolved results hold a recoverable draft without advancing events",
+        "a missing model response or quota/storage error does not silently release the unchecked reply",
+        "history navigation supersedes a pending review and never inserts its late result",
+        "cancelled buffered prose is retained for author review without running the checker",
+        "control-only responses skip the checker, while disabling the gate restores ordinary streaming",
+        "oversized proposed prose is retained in full instead of being silently truncated or released",
+        "existing saved settings acquire the default gate and disabling knowledge boundaries disables its model call",
+        "an empty final flush releases consumed streamed slots once and unrelated script hooks leave the run intact",
+        "failed status and persistent draft writes retain the latest session draft instead of an older saved one",
+        "review uses a separate background request while the original editor request remains active",
+        "a repeated context hook does not duplicate identical guidance when account and story copies share an ID"
+      ]
+    },
+    {
+      "file": "map-drag.test.mjs",
+      "passed": true,
+      "checks": [
+        "pointer drag preview/drop, zoom geometry, Escape cancellation, keyboard movement, failed-save recovery, quick add/edit, stable rename and unchanged story/clock.",
+        "delayed initial mount, repeated drags, zoom and quick edit retain one JSX part and redraw current state without remounting.",
+        "geometry-change cancellation, pause/re-enable and search update the persistent surface without changing saved pins."
+      ]
+    },
+    {
+      "file": "map.test.mjs",
+      "passed": true,
+      "checks": [
+        "visual nodes and routes, hidden filtering, saved marker placement/zoom/sheets, raster import, reload/rename/history retention, backup/relink, invalid and oversized files, permission denial, write failures and story isolation."
+      ]
+    },
+    {
+      "file": "output-cleanliness.test.mjs",
+      "passed": true,
+      "checks": [
+        "a generated standalone Style header is removed at every streamed split without losing surrounding prose",
+        "location headers inline brackets and quoted multiline metadata remain unchanged",
+        "incomplete oversized and prose-adjacent candidates fail open rather than deleting uncertain text",
+        "filtering preserves stream slots and token metadata and affects only a new active response"
+      ]
+    },
+    {
+      "file": "poi.test.mjs",
+      "passed": true,
+      "checks": [
+        "POI genre/Unicode independence, explicit routes, hidden/recipient scope, sightings, UI edits, stable rename and history, story isolation, inactive owned Lorebook export, map-only context and no prose/clock writes."
+      ]
+    },
+    {
+      "file": "regression.mjs",
+      "passed": true,
+      "checks": [
+        "opt-in 14-NPC archive, 12 active context rows, permission denial, stable IDs on edits/reload/undo/redo, player/place rejection, private knowledge scope and authored-profile preservation.",
+        "clock UI rebuild repairs cached legacy jumps, persists refresh, leaves prose unchanged and supplies calendar/elapsed time to generation context.",
+        "stream slots and metadata; split names; incomplete marker flush; refresh persistence; clear and reload; named player exclusion and knowledge-only player handoff.",
+        "automatically populated fresh eight-NPC scene; manual refresh; narration in past tense; history restore; existing knowledge and player controls; no extra model calls or startup writes."
+      ]
+    },
+    {
+      "file": "tracker.test.mjs",
+      "passed": true,
+      "checks": [
+        "reported stuck-scene fixture, title and clause-prefix deduplication, collective/filler/place rejection, cached-state replacement, manual edit refresh before continuation, history restoration and quoted-header exclusion.",
+        "live twelve-person everyday-task fixture, shared activity and paired returns; quoted, conditional, remembered and filler actions stay excluded.",
+        "explicitly separate or remote rooms do not establish local presence; shared offscreen actions, temporary strangers and same-room/name controls."
+      ]
+    }
+  ],
+  "passed": true,
+  "scope": "Local script/runtime checks only; model observations are recorded separately."
+}

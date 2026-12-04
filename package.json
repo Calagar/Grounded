@@ -1,0 +1,14 @@
+{
+  "name": "grounded-for-novelai",
+  "version": "0.5.3-alpha",
+  "private": true,
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/audit.mjs"
+  }
+}
