@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3-alpha — token-check hotfix, 2026-12-04
+
+This in-place hotfix keeps the version and download filenames unchanged.
+
+- Make the extra reply checker opt-in, with economy mode as the default after updating from older default-on copies. Configured knowledge and player guidance continue without a separate review request.
+- Check script output allowance before starting a strict turn and again before reviewing it. Fit the request to available tokens and estimate uncached input using the actual review model.
+- Show a persistent explanation if a strict turn cannot start or a proposed reply is held. Keep the saved draft under Reply checking & token use → View held reply.
+- Move the optional checker and its status beside the main controls. The existing scene tracker and map remain unchanged.
+
 ## 0.5.3-alpha — 2026-12-04
 
 This release promotes the tested 0.5.3-dev.3 implementation with an alpha version label. The previous public release was 0.3.9-alpha. Script identity and existing storage keys remain unchanged.

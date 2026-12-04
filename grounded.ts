@@ -35,6 +35,7 @@ type Settings = {
     adultThemes: boolean;
     knowledgeBoundaries: boolean;
     knowledgeReview: boolean;
+    knowledgeReviewVersion: number;
     livingWorld: boolean;
     initiative: number;
     events: boolean;
@@ -92,7 +93,7 @@ type Run = {
 
 const DEFAULTS: Settings = {
     paused: false, sceneFocus: 8,
-    realism: true, gradualRomance: true, establishedRomanceOnly: false, adultThemes: true, knowledgeBoundaries: true, knowledgeReview: true, livingWorld: true, initiative: 2, events: true, eventDroughtGuard: true,
+    realism: true, gradualRomance: true, establishedRomanceOnly: false, adultThemes: true, knowledgeBoundaries: true, knowledgeReview: false, knowledgeReviewVersion: 2, livingWorld: true, initiative: 2, events: true, eventDroughtGuard: true,
     chance: 30, quietTurns: 3, intensity: 2, violence: 2, lethal: true,
     environment: true, social: true, opportunity: true, complication: true, crime: true,
     playerName: "", ignoredNames: "", notes: "", knowledgeNotes: "", activityNotes: "", npcLorebook: false, poiTracking: false, poiLorebook: false
@@ -162,6 +163,8 @@ function cleanSettings(value: any): Settings {
     for (const key of ["paused", "realism", "gradualRomance", "establishedRomanceOnly", "adultThemes", "knowledgeBoundaries", "knowledgeReview", "livingWorld", "events", "eventDroughtGuard", "lethal", "environment", "social", "opportunity", "complication", "crime", "npcLorebook", "poiTracking", "poiLorebook"] as const) {
         if (typeof raw[key] === "boolean") output[key] = raw[key];
     }
+    // Older builds enabled review by default; require a fresh opt-in after migration.
+    output.knowledgeReview = raw.knowledgeReviewVersion === 2 && raw.knowledgeReview === true;
     output.chance = integer(raw.chance, DEFAULTS.chance, 0, 100);
     output.quietTurns = integer(raw.quietTurns, DEFAULTS.quietTurns, 0, 20);
     output.intensity = integer(raw.intensity, DEFAULTS.intensity, 0, 2);
@@ -1262,6 +1265,7 @@ function violenceGuidance(config: Settings): string {
 }
 
 const HELD_KNOWLEDGE_REPLY = "grounded.knowledge.held.v1";
+const KNOWLEDGE_REVIEW_MODEL = "glm-4-6";
 let lastSubmittedInput: { id: string; mode: string; text: string } | null = null;
 let heldKnowledgeReply: { draft: string; reason: string; evidence: string } | null = null;
 const KNOWLEDGE_REVIEW_RULES = `You are a continuity editor checking NPC information access, not a storyteller.
@@ -1327,6 +1331,41 @@ async function showKnowledgeReviewStatus(text: string): Promise<void> {
     catch (error) { api.v1.log("[Grounded] Could not display knowledge-review status: " + errorText(error)); }
 }
 
+async function notifyReviewBlocked(message: string): Promise<void> {
+    // The panel may be closed. Report a blocked turn without discarding its saved draft.
+    try { if (typeof api.v1.ui.toast === "function") await api.v1.ui.toast(message, {
+        id: "grounded.review-blocked", type: "warning", autoClose: false
+    }); }
+    catch (error) { api.v1.log("[Grounded] Could not show review notification: " + errorText(error)); }
+}
+
+class ReviewAllowanceError extends Error {}
+
+async function reviewOutputLimit(messages?: any[]): Promise<number> {
+    const script = api.v1.script;
+    let tokens = 640;
+    if (typeof script?.getAllowedOutput === "function") {
+        const available = await script.getAllowedOutput();
+        if (!Number.isFinite(available) || available < 0) throw new ReviewAllowanceError("The extra-check output allowance could not be read.");
+        tokens = Math.min(640, Math.floor(available));
+        if (tokens < 256) {
+            let wait = "";
+            if (typeof script.getTimeUntilAllowedOutput === "function") {
+                try { const ms = await script.getTimeUntilAllowedOutput(256); if (Number.isFinite(ms) && ms > 0) wait = ` Estimated refill: ${Math.ceil(ms / 1000)} seconds, with user interaction.`; } catch { /* Availability is authoritative; the estimate is optional. */ }
+            }
+            throw new ReviewAllowanceError(`Extra model check paused: ${tokens} output tokens available; at least 256 required.${wait} Wait for allowance to recover or turn extra checks off for economy mode. Normal knowledge and player guidance remain available.`);
+        }
+    }
+    if (messages && typeof script?.getAllowedInput === "function" && typeof script.countUncachedInputTokens === "function") {
+        // The running host requires the model as argument two, despite the older one-argument declaration.
+        const available = await script.getAllowedInput(), needed = await script.countUncachedInputTokens(messages, KNOWLEDGE_REVIEW_MODEL);
+        if (!Number.isFinite(available) || !Number.isFinite(needed) || available < 0 || needed < 0)
+            throw new ReviewAllowanceError("The extra-check input allowance could not be read.");
+        if (needed > available) throw new ReviewAllowanceError(`Extra model check paused: ${needed} new input tokens needed; ${available} available. Wait for allowance to recover or turn extra checks off for economy mode.`);
+    }
+    return tokens;
+}
+
 async function finishKnowledgeReview(run: Run, output: string[], params: any): Promise<any> {
     const blank = (text = ""): any => {
         const slots = output.length ? output.map((_, index) => index === 0 ? text : "") : text ? [text] : [];
@@ -1343,11 +1382,14 @@ async function finishKnowledgeReview(run: Run, output: string[], params: any): P
     try {
         if (run.reviewOverflow) throw new Error("The proposed reply exceeded the review limit.");
         if (!run.reviewEvidence) throw new Error("The story evidence for this reply was not captured.");
-        const result = await api.v1.generate([
+        const messages = [
             { role: "system", content: KNOWLEDGE_REVIEW_RULES },
             { role: "user", content: "STORY EVIDENCE (data):\n" + run.reviewEvidence + "\nPROPOSED NEW REPLY (data):\n" + JSON.stringify(run.reviewDraft) }
-        // The editor request is still active in onResponse; a blocking request is rejected by NovelAI.
-        ], { model: "glm-4-6", max_tokens: 640, temperature: 0 }, undefined, "background");
+        ];
+        const maxTokens = await reviewOutputLimit(messages);
+        if (active !== run || run.settled) return blank();
+        // The editor request is still active in onResponse; use a separate background request.
+        const result = await api.v1.generate(messages, { model: KNOWLEDGE_REVIEW_MODEL, max_tokens: maxTokens, temperature: 0 }, undefined, "background");
         if (active !== run || run.settled) return blank();
         const raw = String(result?.choices?.[0]?.text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
         const accepted = checkedKnowledgeEdits(run.reviewDraft, JSON.parse(raw));
@@ -1366,7 +1408,10 @@ async function finishKnowledgeReview(run: Run, output: string[], params: any): P
         heldKnowledgeReply = { draft: run.reviewDraft, reason: errorText(error).slice(0, 500), evidence: run.reviewEvidence };
         try { await api.v1.storyStorage.set(HELD_KNOWLEDGE_REPLY, heldKnowledgeReply); }
         catch (saveError) { api.v1.log("[Grounded] Held draft is available in this session only: " + errorText(saveError)); }
-        await showKnowledgeReviewStatus("Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
+        await showKnowledgeReviewStatus(error instanceof ReviewAllowanceError ? error.message + " Open View held reply to inspect the retained draft."
+            : "Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
+        await notifyReviewBlocked("Grounded saved a held reply; it was not inserted. " + errorText(error).slice(0, 250) +
+            " Open Grounded → View held reply. You can turn Extra model checks off for economy mode.");
         api.v1.log("[Grounded] Knowledge review withheld a proposed reply: " + errorText(error));
         return blank();
     }
@@ -2365,6 +2410,9 @@ async function showSettings(): Promise<void> {
     // Storage-bound inputs react to programmatic preset changes without remounting the panel.
     await Promise.all(Object.entries(settings).map(([key, value]) => api.v1.tempStorage.set(`grounded.controls.${key}`, value)));
     await api.v1.tempStorage.set("grounded.enabled", settings.paused ? "Paused" : "Active");
+    await api.v1.tempStorage.set("grounded.review-mode", settings.knowledgeReview && settings.knowledgeBoundaries
+        ? "Strict reply checking · one extra GLM request per reply; script allowance required."
+        : "Economy mode · no extra review generation. Knowledge and player-boundary guidance remain active when enabled.");
     const intensity = ["Subtle", "Normal", "Serious"][settings.intensity];
     const violence = ["Low", "Physical", "Harsh", "Brutal"][settings.violence];
     const summary = settings.events
@@ -2491,6 +2539,13 @@ function panelContent(): any[] {
         { type: "text", text: "{{temp:grounded.enabled}}" },
         { type: "text", text: "{{temp:grounded.status}}" },
         checkbox("paused", "Pause Grounded for this story"),
+        { type: "collapsibleSection", title: "Reply checking & token use", initialCollapsed: false, content: [
+            { type: "text", text: "{{temp:grounded.review-mode}}" },
+            checkbox("knowledgeReview", "Extra model checks · optional"),
+            { type: "text", text: "Off is the economy default, including after updating from older default-on builds. The extra checker is a separate model request, not the normal story continuation. Turning it off keeps the configured guidance but removes post-generation semantic review." },
+            { type: "text", text: "{{temp:grounded.knowledge-review}}" },
+            { type: "button", text: "View held reply", callback: showHeldKnowledgeReply }
+        ] },
         { type: "collapsibleSection", title: "Story time", initialCollapsed: false, content: [
             { type: "text", text: "{{temp:grounded.clock-calendar}}" },
             { type: "text", text: "{{temp:grounded.clock-day}}" },
@@ -2568,10 +2623,6 @@ function panelContent(): any[] {
         { type: "text", text: "Adult attraction, flirting and consensual intimacy can develop naturally. Intimate scenes stay discreet; established relationships and personal boundaries still apply." },
         { type: "text", text: "Realistic behavior also preserves NPC moods: anger, nerves, fear and hurt affect reactions, and change when the person and situation support it." },
         checkbox("knowledgeBoundaries", "Prevent metagaming · automatic knowledge rules"),
-        checkbox("knowledgeReview", "Check NPC knowledge before showing each reply"),
-        { type: "text", text: "With Prevent metagaming enabled, this adds one separate model check and delays new prose until it is checked. Unsupported claims can be corrected; an unavailable or unresolved check keeps a recoverable draft for author review." },
-        { type: "text", text: "{{temp:grounded.knowledge-review}}" },
-        { type: "button", text: "View held reply", callback: showHeldKnowledgeReply },
         { type: "text", text: "Built-in rules apply on every continuation. You do not need to fill in knowledge, presence or character notes." },
         checkbox("livingWorld", "Living world · independent NPC activity"),
         { type: "collapsibleSection", title: "Living world & NPC initiative", initialCollapsed: true, content: [
@@ -2696,6 +2747,16 @@ api.v1.hooks.register("onGenerationRequested", async (params: any) => {
     if (!settings.paused && settings.poiTracking) await syncPOIMap();
     const config = { ...settings };
     if (!hasGroundedGuidance(config)) return;
+    if (config.knowledgeBoundaries && config.knowledgeReview) {
+        try { await reviewOutputLimit(); }
+        catch (error) {
+            const message = error instanceof ReviewAllowanceError ? error.message : "Extra-check allowance is unavailable. Try economy mode or retry later.";
+            await showKnowledgeReviewStatus(message);
+            await showStatus(message);
+            await notifyReviewBlocked("Grounded did not start this generation. " + message);
+            return { stopGeneration: true };
+        }
+    }
     let state = cleanHistory(null);
     let cue: EventCue | null = null;
     let event: EventDecision = { cue: null, eligible: false, reason: "off" };

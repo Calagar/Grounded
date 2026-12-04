@@ -1,0 +1,13 @@
+{
+  "basePublicCommit": "691b7184492335f464f6b1eb43e78048dbac9338",
+  "version": "0.5.3-alpha",
+  "unchangedSceneFunctions": {
+    "cleanScene": "41d5f1274cf58961b78e12d4995cac498bb5bf68244fe56532531213e01f689b",
+    "readSceneProse": "76a685c840fbc523086fa78cd1ea7f3c0796749b230beab2d1f98288333bb461",
+    "readSceneReport": "eb67101fa7a74a5682ffa27c847728b815d2563d5f80cf644ff580835edf7236",
+    "readSceneFromDocument": "cb56ec60007f29c725c6c269dfd7e619b0efa97c28cb001eff6e8b3a0ccc7f5d",
+    "showScene": "273a8741133440ec3a971c1ad5361ab308cfcb894924d461488e487f76827fe2",
+    "sceneGuidance": "0574f8fb3bb998c2975dac61e707de291d31da55fc6eb72d3da528a7419007e5",
+    "selectFocus": "a705a39a34010b4d668f0baaad8ae97bc88d8578a13abd03cb8d5cb0eb70cf1d"
+  }
+}

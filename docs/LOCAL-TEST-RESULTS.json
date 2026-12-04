@@ -1,7 +1,7 @@
 {
   "version": "0.5.3-alpha",
   "node": "v24.22.3",
-  "generatedAtUTC": "2026-12-04T15:41:52.918Z",
+  "generatedAtUTC": "2026-12-04T17:34:33.576Z",
   "suites": [
     {
       "file": "anonymous.test.mjs",
@@ -135,11 +135,17 @@
         "cancelled buffered prose is retained for author review without running the checker",
         "control-only responses skip the checker, while disabling the gate restores ordinary streaming",
         "oversized proposed prose is retained in full instead of being silently truncated or released",
-        "existing saved settings acquire the default gate and disabling knowledge boundaries disables its model call",
+        "extra checks are opt-in after migration and disabling knowledge boundaries disables the extra model call",
         "an empty final flush releases consumed streamed slots once and unrelated script hooks leave the run intact",
         "failed status and persistent draft writes retain the latest session draft instead of an older saved one",
         "review uses a separate background request while the original editor request remains active",
-        "a repeated context hook does not duplicate identical guidance when account and story copies share an ID"
+        "a repeated context hook does not duplicate identical guidance when account and story copies share an ID",
+        "a 27-token allowance stops strict mode before main generation, while economy mode remains usable",
+        "strict checking fits its request to available output and preflights uncached input",
+        "allowance depletion during a response holds the full draft without an oversized request",
+        "new strict-mode opt-in survives reload and older hosts without allowance APIs retain compatibility",
+        "token estimation supplies the same explicit model and messages as the actual checker",
+        "held replies show a persistent actionable notification and failed notifications cannot release prose"
       ]
     },
     {

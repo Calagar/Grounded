@@ -3,7 +3,7 @@ compatibilityVersion: naiscript-1.0
 id: ad2508a3-f41d-4354-a3ba-835b2e610b32
 name: Grounded — NPC Behavior & Events
 createdAt: 1795945789923
-updatedAt: 1796398909318
+updatedAt: 1796405670494
 version: 0.5.3-alpha
 author: Adam Sas
 description: NPC continuity, individual knowledge, player boundaries, story time, optional events, NPC archives and a story-independent POI map.
@@ -155,7 +155,8 @@ const DEFAULTS = {
     establishedRomanceOnly: false,
     adultThemes: true,
     knowledgeBoundaries: true,
-    knowledgeReview: true,
+    knowledgeReview: false,
+    knowledgeReviewVersion: 2,
     livingWorld: true,
     initiative: 2,
     events: true,
@@ -491,6 +492,7 @@ function cleanSettings(value) {
     ]){
         if (typeof raw[key] === "boolean") output[key] = raw[key];
     }
+    output.knowledgeReview = raw.knowledgeReviewVersion === 2 && raw.knowledgeReview === true;
     output.chance = integer(raw.chance, DEFAULTS.chance, 0, 100);
     output.quietTurns = integer(raw.quietTurns, DEFAULTS.quietTurns, 0, 20);
     output.intensity = integer(raw.intensity, DEFAULTS.intensity, 0, 2);
@@ -1863,6 +1865,7 @@ function violenceGuidance(config) {
     return "VIOLENCE: " + levels[config.violence] + " " + death + "\nAFTERMATH: Carry injuries, losses, fear, grief, reputation and investigations forward. Recovery and restored trust need credible causes.";
 }
 const HELD_KNOWLEDGE_REPLY = "grounded.knowledge.held.v1";
+const KNOWLEDGE_REVIEW_MODEL = "glm-4-6";
 let lastSubmittedInput = null;
 let heldKnowledgeReply = null;
 const KNOWLEDGE_REVIEW_RULES = `You are a continuity editor checking NPC information access, not a storyteller.
@@ -1962,6 +1965,44 @@ async function showKnowledgeReviewStatus(text) {
         api.v1.log("[Grounded] Could not display knowledge-review status: " + errorText(error));
     }
 }
+async function notifyReviewBlocked(message) {
+    try {
+        if (typeof api.v1.ui.toast === "function") await api.v1.ui.toast(message, {
+            id: "grounded.review-blocked",
+            type: "warning",
+            autoClose: false
+        });
+    } catch (error) {
+        api.v1.log("[Grounded] Could not show review notification: " + errorText(error));
+    }
+}
+class ReviewAllowanceError extends Error {
+}
+async function reviewOutputLimit(messages) {
+    const script = api.v1.script;
+    let tokens = 640;
+    if (typeof script?.getAllowedOutput === "function") {
+        const available = await script.getAllowedOutput();
+        if (!Number.isFinite(available) || available < 0) throw new ReviewAllowanceError("The extra-check output allowance could not be read.");
+        tokens = Math.min(640, Math.floor(available));
+        if (tokens < 256) {
+            let wait = "";
+            if (typeof script.getTimeUntilAllowedOutput === "function") {
+                try {
+                    const ms = await script.getTimeUntilAllowedOutput(256);
+                    if (Number.isFinite(ms) && ms > 0) wait = ` Estimated refill: ${Math.ceil(ms / 1000)} seconds, with user interaction.`;
+                } catch  {}
+            }
+            throw new ReviewAllowanceError(`Extra model check paused: ${tokens} output tokens available; at least 256 required.${wait} Wait for allowance to recover or turn extra checks off for economy mode. Normal knowledge and player guidance remain available.`);
+        }
+    }
+    if (messages && typeof script?.getAllowedInput === "function" && typeof script.countUncachedInputTokens === "function") {
+        const available = await script.getAllowedInput(), needed = await script.countUncachedInputTokens(messages, KNOWLEDGE_REVIEW_MODEL);
+        if (!Number.isFinite(available) || !Number.isFinite(needed) || available < 0 || needed < 0) throw new ReviewAllowanceError("The extra-check input allowance could not be read.");
+        if (needed > available) throw new ReviewAllowanceError(`Extra model check paused: ${needed} new input tokens needed; ${available} available. Wait for allowance to recover or turn extra checks off for economy mode.`);
+    }
+    return tokens;
+}
 async function finishKnowledgeReview(run, output, params) {
     const blank = (text = "")=>{
         const slots = output.length ? output.map((_, index)=>index === 0 ? text : "") : text ? [
@@ -1990,7 +2031,7 @@ async function finishKnowledgeReview(run, output, params) {
     try {
         if (run.reviewOverflow) throw new Error("The proposed reply exceeded the review limit.");
         if (!run.reviewEvidence) throw new Error("The story evidence for this reply was not captured.");
-        const result = await api.v1.generate([
+        const messages = [
             {
                 role: "system",
                 content: KNOWLEDGE_REVIEW_RULES
@@ -1999,9 +2040,12 @@ async function finishKnowledgeReview(run, output, params) {
                 role: "user",
                 content: "STORY EVIDENCE (data):\n" + run.reviewEvidence + "\nPROPOSED NEW REPLY (data):\n" + JSON.stringify(run.reviewDraft)
             }
-        ], {
-            model: "glm-4-6",
-            max_tokens: 640,
+        ];
+        const maxTokens = await reviewOutputLimit(messages);
+        if (active !== run || run.settled) return blank();
+        const result = await api.v1.generate(messages, {
+            model: KNOWLEDGE_REVIEW_MODEL,
+            max_tokens: maxTokens,
             temperature: 0
         }, undefined, "background");
         if (active !== run || run.settled) return blank();
@@ -2033,7 +2077,8 @@ async function finishKnowledgeReview(run, output, params) {
         } catch (saveError) {
             api.v1.log("[Grounded] Held draft is available in this session only: " + errorText(saveError));
         }
-        await showKnowledgeReviewStatus("Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
+        await showKnowledgeReviewStatus(error instanceof ReviewAllowanceError ? error.message + " Open View held reply to inspect the retained draft." : "Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
+        await notifyReviewBlocked("Grounded saved a held reply; it was not inserted. " + errorText(error).slice(0, 250) + " Open Grounded → View held reply. You can turn Extra model checks off for economy mode.");
         api.v1.log("[Grounded] Knowledge review withheld a proposed reply: " + errorText(error));
         return blank();
     }
@@ -4218,6 +4263,7 @@ async function showStatus(text) {
 async function showSettings() {
     await Promise.all(Object.entries(settings).map(([key, value])=>api.v1.tempStorage.set(`grounded.controls.${key}`, value)));
     await api.v1.tempStorage.set("grounded.enabled", settings.paused ? "Paused" : "Active");
+    await api.v1.tempStorage.set("grounded.review-mode", settings.knowledgeReview && settings.knowledgeBoundaries ? "Strict reply checking · one extra GLM request per reply; script allowance required." : "Economy mode · no extra review generation. Knowledge and player-boundary guidance remain active when enabled.");
     const intensity = [
         "Subtle",
         "Normal",
@@ -4390,6 +4436,31 @@ function panelContent() {
             text: "{{temp:grounded.status}}"
         },
         checkbox("paused", "Pause Grounded for this story"),
+        {
+            type: "collapsibleSection",
+            title: "Reply checking & token use",
+            initialCollapsed: false,
+            content: [
+                {
+                    type: "text",
+                    text: "{{temp:grounded.review-mode}}"
+                },
+                checkbox("knowledgeReview", "Extra model checks · optional"),
+                {
+                    type: "text",
+                    text: "Off is the economy default, including after updating from older default-on builds. The extra checker is a separate model request, not the normal story continuation. Turning it off keeps the configured guidance but removes post-generation semantic review."
+                },
+                {
+                    type: "text",
+                    text: "{{temp:grounded.knowledge-review}}"
+                },
+                {
+                    type: "button",
+                    text: "View held reply",
+                    callback: showHeldKnowledgeReply
+                }
+            ]
+        },
         {
             type: "collapsibleSection",
             title: "Story time",
@@ -4666,20 +4737,6 @@ function panelContent() {
                     text: "Realistic behavior also preserves NPC moods: anger, nerves, fear and hurt affect reactions, and change when the person and situation support it."
                 },
                 checkbox("knowledgeBoundaries", "Prevent metagaming · automatic knowledge rules"),
-                checkbox("knowledgeReview", "Check NPC knowledge before showing each reply"),
-                {
-                    type: "text",
-                    text: "With Prevent metagaming enabled, this adds one separate model check and delays new prose until it is checked. Unsupported claims can be corrected; an unavailable or unresolved check keeps a recoverable draft for author review."
-                },
-                {
-                    type: "text",
-                    text: "{{temp:grounded.knowledge-review}}"
-                },
-                {
-                    type: "button",
-                    text: "View held reply",
-                    callback: showHeldKnowledgeReply
-                },
                 {
                     type: "text",
                     text: "Built-in rules apply on every continuation. You do not need to fill in knowledge, presence or character notes."
@@ -4968,6 +5025,19 @@ api.v1.hooks.register("onGenerationRequested", async (params)=>{
         ...settings
     };
     if (!hasGroundedGuidance(config)) return;
+    if (config.knowledgeBoundaries && config.knowledgeReview) {
+        try {
+            await reviewOutputLimit();
+        } catch (error) {
+            const message = error instanceof ReviewAllowanceError ? error.message : "Extra-check allowance is unavailable. Try economy mode or retry later.";
+            await showKnowledgeReviewStatus(message);
+            await showStatus(message);
+            await notifyReviewBlocked("Grounded did not start this generation. " + message);
+            return {
+                stopGeneration: true
+            };
+        }
+    }
     let state = cleanHistory(null);
     let cue = null;
     let event = {

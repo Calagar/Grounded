@@ -1,6 +1,16 @@
 # Grounded 0.5.3-alpha — verification and known limits
 
-Date: 2026-12-04. This alpha release is the tested 0.5.3-dev.3 runtime with its version label changed. Release preparation checks normalized source parity; it does not introduce new behavior. All live testing used separate disposable stories.
+Updated: 2026-12-04. The original alpha release promoted the tested runtime with a changed version label. The in-place token hotfix below adds allowance handling and opt-in checking while retaining version 0.5.3-alpha. All live testing uses separate stories.
+
+## In-place token hotfix — 2026-12-04
+
+Built from public commit 691b7184492335f464f6b1eb43e78048dbac9338. Changes are limited to optional review settings/migration, allowance estimation, review failure notifications and related controls, tests and documentation. Seven existing scene functions match the public baseline exactly; the scope hashes are recorded in HOTFIX-SCOPE.json.
+
+All 14 local suites / 113 reported groups pass. Coverage includes 27-token output exhaustion, reduced 400-token requests, insufficient uncached input, depletion during a response, fresh opt-in migration, retained drafts and notification failures. The host mock requires the explicit review model during token estimation. The cached NovelAI parser 3.35.1 accepts the import and editor body.
+
+The exact public artifact was imported and enabled only in a separate Text Adventure story. With extra checks on, a GLM 4.6 DO continuation completed review and inserted prose at 17:38:59.787 UTC; a Xialong SAY continuation did so at 17:39:58.531 UTC. Both used one GLM checker request and a validated replacement. The exported installed source body matches the hotfix import. The complete test story was exported before the temporary story copy was disabled, restoring the account development copy.
+
+These observations verify the allowance-estimation and insertion path for two turns. They do not prove semantic compliance: the checker removed a claimed caller name/gender that could have been supplied during the new phone call, so conservative overcorrection remains possible. Strict mode can deliberately hold unresolved drafts; economy mode makes no extra semantic review request. Quota exhaustion and warning failures were tested locally, not induced live.
 
 ## Local checks
 

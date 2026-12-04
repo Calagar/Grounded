@@ -74,11 +74,11 @@ Broad information stays broad: knowing that someone worked in hospitality does n
 
 ![Knowledge checking and held-reply controls in Detailed settings](images/Grounded-guide-knowledge.png)
 
-**Check NPC knowledge before showing each reply** adds a second model request. It also checks for newly invented player speech and voluntary actions, including disclosures that the model tries to attribute to the player. It uses GLM 4.6 for checking even when Xialong writes the main continuation.
+**Reply checking & token use → Extra model checks · optional** is off by default. Updating an older default-on copy requires a fresh opt-in; later explicit choices persist. Economy mode keeps configured knowledge/player guidance without an extra model request. Enabling the checker adds a GLM 4.6 request even when Xialong writes the story. It checks unsupported knowledge and newly invented player speech/actions. The illustration above shows the earlier control position.
 
 The response is buffered while this runs. A supported reply is released; a minimally repairable problem can receive exact replacements. If the check is unavailable, exceeds an allowance or cannot produce a safe minimal edit, the proposed reply is withheld.
 
-If the story does not gain a reply, inspect the status and choose **View held reply** under Detailed settings. The dialog exposes the latest held draft for inspection/copying; it does not insert it automatically. A newer held reply replaces the previous held slot. Failed persistent storage leaves only a current-session copy, so copy needed text before closing that session. Cancelling a generation can also leave a partial held draft.
+If the story does not gain a reply, inspect the persistent notification and choose **View held reply** under Reply checking & token use. The dialog exposes the latest held draft for inspection/copying; it does not insert it automatically. A newer held reply replaces the previous held slot. Failed persistent storage leaves only a current-session copy, so copy needed text before closing that session. Cancelling a generation can also leave a partial held draft. When strict mode stops before starting because allowance is too low, no new draft has been generated. Wait for allowance or switch extra checks off for economy mode.
 
 Checking costs an additional script-generation request and delays display. NovelAI applies separate script input/output allowances; repeated requests can exhaust them. Do not repeatedly press Send while a request is pending. Turning off checking restores ordinary output streaming; turning off knowledge boundaries or pausing Grounded also bypasses this gate.
 

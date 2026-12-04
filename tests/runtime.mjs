@@ -13,20 +13,34 @@ const flatten = parts => parts.flatMap(part => [part, ...flatten(part.content ||
 
 export async function open(text, options = {}) {
     // Legacy module suites isolate deterministic behavior; review-gate tests explicitly enable the model boundary.
-    const story = options.story || new Map([[settingsKey, { events: false, playerName: 'Alex', knowledgeReview: false, ...options.settings }]]);
+    const story = options.story || new Map([[settingsKey, { events: false, playerName: 'Alex', knowledgeReview: false, knowledgeReviewVersion: 2, ...options.settings }]]);
     const history = options.history || new Map(), temp = new Map(), hooks = new Map();
     const entries = options.entries || new Map(), categories = options.categories || new Map();
-    const logs = [], requests = [], downloads = [], fileOptions = [], reviewCalls = [], uiUpdates = [];
+    const logs = [], requests = [], downloads = [], fileOptions = [], reviewCalls = [], uiUpdates = [], tokenCountCalls = [], toasts = [];
     let panel, modal, tree, next = entries.size + categories.size, permission = options.permission ?? true;
     const h = options.jsx ? (tag, props, ...children) => ({tag, props: props || {}, children: children.flat(Infinity)}) : undefined;
     const render = options.jsx ? value => { tree = value; } : undefined;
     const storage = map => ({ get: async key => structuredClone(map.get(key)), set: async (key, value) => ((options.failMapWrites && key === "grounded.poi.visual.v1" || options.failClockWrites && key === "grounded.clock.v1" || options.failHeldWrites && key === "grounded.knowledge.held.v1" || options.failReviewStatus && key === "grounded.knowledge-review") ? Promise.reject(new Error("Disk unavailable")) : map.set(key, structuredClone(value))) });
     const runtime = await new AsyncFunction('api', 'h', 'render', compiled + inspect)({ v1: {
         hooks: { register: (name, callback) => hooks.set(name, callback) },
+        script: options.noBudgetAPI ? undefined : {
+            getAllowedOutput: () => options.allowance?.output ?? 2048,
+            getTimeUntilAllowedOutput: () => options.allowance?.wait ?? 0,
+            getAllowedInput: () => options.allowance?.input ?? 1000000,
+            countUncachedInputTokens: async (messages, model) => {
+                assert.ok(Array.isArray(messages), 'Token estimation requires a messages array');
+                assert.equal(model, 'glm-4-6', 'Token estimation requires the actual review model');
+                tokenCountCalls.push({messages: structuredClone(messages), model});
+                return options.allowance?.needed ?? 0;
+            }
+        },
         generate: async (...args) => { reviewCalls.push(structuredClone(args.slice(0,2))); return options.generate ? options.generate(...args) : {choices:[{text:'{"decision":"pass","edits":[]}'}]}; },
         storyStorage: storage(story), historyStorage: storage(history), tempStorage: storage(temp),
         uuid: () => 'poi-test-' + ++next, log: value => logs.push(value), random: { int: () => options.seed ?? 1 },
-        ui: { modal: { open: async value => { modal = value; return {close: async () => {modal = undefined;}}; } }, register: async ([value]) => {
+        ui: { toast: async (message, options_) => {
+            if (options.failToast) throw new Error('Toast unavailable');
+            toasts.push({message, options: options_});
+        }, modal: { open: async value => { modal = value; return {close: async () => {modal = undefined;}}; } }, register: async ([value]) => {
             for (const part of flatten([value])) if (part.type === 'numberInput') assert.equal(typeof part.initialValue, 'number');
             panel = value;
         }, updateParts: async patches => {
@@ -56,7 +70,7 @@ export async function open(text, options = {}) {
     const part = (field, value) => flatten([...(modal ? [modal] : []), panel]).find(part => part[field] === value);
     const click = async text => { const button = part('text', text); assert.ok(button?.callback, 'Button exists: ' + text); await button.callback(); };
     const fill = async (id, value) => { const input = flatten([panel]).find(part => part.id?.startsWith(id + '.')); assert.ok(input?.onChange, id); await input.onChange(value); };
-    return { ...runtime, story, history, temp, entries, categories, hooks, logs, requests, downloads, fileOptions, reviewCalls, uiUpdates, click, fill,
+    return { ...runtime, story, history, temp, entries, categories, hooks, logs, requests, downloads, fileOptions, reviewCalls, uiUpdates, tokenCountCalls, toasts, click, fill,
         set: async (label, value) => { const input = part("label", label); assert.ok(input?.onChange, label); await input.onChange(value); },
         mount: () => flatten([panel]).find(part => part.type === 'jsx').onMount({}), tree: () => tree,
         ui: () => flatten([panel]), modal: () => modal, sync: () => click('Sync POI map') };

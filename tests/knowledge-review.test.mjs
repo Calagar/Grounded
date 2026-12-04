@@ -78,9 +78,11 @@ await check('oversized proposed prose is retained in full instead of being silen
     const {app}=await prepare();const draft='A'.repeat(31000);assert.deepEqual((await emit(app,[draft],true)).text,['']);
     assert.equal(app.story.get('grounded.knowledge.held.v1').draft,draft);assert.equal(app.reviewCalls.length,0);
 });
-await check('existing saved settings acquire the default gate and disabling knowledge boundaries disables its model call',async()=>{
+await check('extra checks are opt-in after migration and disabling knowledge boundaries disables the extra model call',async()=>{
     const story=new Map([['grounded.settings.v1',{events:false,playerName:'Alex'}]]);
-    const enabled=await prepare({story});await emit(enabled.app,['Mara waits.'],true);assert.equal(enabled.app.reviewCalls.length,1);
+    const enabled=await prepare({story});await emit(enabled.app,['Mara waits.'],true);assert.equal(enabled.app.reviewCalls.length,0);
+    const legacy=new Map([['grounded.settings.v1',{events:false,playerName:'Alex',knowledgeReview:true}]]);
+    const migrated=await prepare({story:legacy});await emit(migrated.app,['Mara waits.'],true);assert.equal(migrated.app.reviewCalls.length,0);
     const off=await prepare({settings:{knowledgeBoundaries:false}});await emit(off.app,['Mara waits.'],true);assert.equal(off.app.reviewCalls.length,0);
 });
 await check('an empty final flush releases consumed streamed slots once and unrelated script hooks leave the run intact',async()=>{
@@ -95,7 +97,7 @@ await check('an empty final flush releases consumed streamed slots once and unre
     assert.equal((await emit(app,[],true)).text.join(''),'');
 });
 await check('failed status and persistent draft writes retain the latest session draft instead of an older saved one',async()=>{
-    const story=new Map([['grounded.settings.v1',{knowledgeReview:true,events:false,playerName:'Alex'}],
+    const story=new Map([['grounded.settings.v1',{knowledgeReview:true,knowledgeReviewVersion:2,events:false,playerName:'Alex'}],
         ['grounded.knowledge.held.v1',{draft:'Older draft',reason:'Old result',evidence:''}]]);
     const {app}=await prepare({story,failHeldWrites:true,failReviewStatus:true,generate:async()=>{throw Error('Unavailable');}});
     const draft='Mara mentions an unsupported private fact.';const result=await emit(app,[draft],true);
@@ -115,5 +117,53 @@ await check('a repeated context hook does not duplicate identical guidance when 
     const first=app.hooks.get('onBeforeContextBuild')({continuityId:'review',systemPrompt:{active:true,content:'Original system prompt.'}});
     const again=app.hooks.get('onBeforeContextBuild')({continuityId:'review',systemPrompt:first.systemPrompt});
     assert.equal(again,undefined);assert.equal((first.systemPrompt.content.match(/\[GROUNDED_DIRECTOR_V1\]/g)||[]).length,1);
+});
+await check('a 27-token allowance stops strict mode before main generation, while economy mode remains usable',async()=>{
+    const allowance={output:27,wait:180000};
+    const app=await open(['[Location: Hall]','Mara waits.'],{settings:{knowledgeReview:true},allowance});
+    assert.deepEqual(await app.hooks.get('onGenerationRequested')({continuityId:'low'}),{stopGeneration:true});
+    assert.equal(app.reviewCalls.length,0);assert.match(app.temp.get('grounded.knowledge-review'),/27 output tokens/);
+    assert.equal(app.toasts.length,1);assert.match(app.toasts[0].message,/did not start this generation/);
+    assert.equal(app.toasts[0].options.autoClose,false);
+    await app.set('Extra model checks · optional',false);
+    assert.equal(await app.hooks.get('onGenerationRequested')({continuityId:'economy'}),undefined);
+    assert.match(app.temp.get('grounded.review-mode'),/Economy/);
+});
+await check('strict checking fits its request to available output and preflights uncached input',async()=>{
+    const allowance={output:400,input:10000,needed:1500};const {app}=await prepare({allowance});
+    await emit(app,['Mara waits.'],true);assert.equal(app.reviewCalls[0][1].max_tokens,400);
+    const other={output:2048,input:120,needed:500};const second=await prepare({allowance:other});
+    assert.deepEqual((await emit(second.app,['Mara waits.'],true)).text,['']);assert.equal(second.app.reviewCalls.length,0);
+    assert.match(second.app.temp.get('grounded.knowledge-review'),/500 new input tokens.*120 available/);
+});
+await check('allowance depletion during a response holds the full draft without an oversized request',async()=>{
+    const allowance={output:2048};const {app}=await prepare({allowance});allowance.output=27;
+    const draft='Mara waits beside the window.';assert.deepEqual((await emit(app,[draft],true)).text,['']);
+    assert.equal(app.reviewCalls.length,0);assert.equal(app.story.get('grounded.knowledge.held.v1').draft,draft);
+});
+await check('new strict-mode opt-in survives reload and older hosts without allowance APIs retain compatibility',async()=>{
+    const text=['[Location: Hall]','Mara waits.'];const app=await open(text);
+    await app.set('Extra model checks · optional',true);
+    assert.equal(app.story.get('grounded.settings.v1').knowledgeReviewVersion,2);
+    const reloaded=await prepare({story:app.story,noBudgetAPI:true});await emit(reloaded.app,['Mara waits.'],true);
+    assert.equal(reloaded.app.reviewCalls.length,1);assert.equal(reloaded.app.reviewCalls[0][1].max_tokens,640);
+});
+await check('token estimation supplies the same explicit model and messages as the actual checker',async()=>{
+    const {app}=await prepare();
+    assert.deepEqual((await emit(app,['Mara waits by the desk.'],true)).text,['Mara waits by the desk.']);
+    assert.equal(app.tokenCountCalls.length,1);
+    assert.equal(app.tokenCountCalls[0].model,app.reviewCalls[0][1].model);
+    assert.deepEqual(app.tokenCountCalls[0].messages,app.reviewCalls[0][0]);
+});
+await check('held replies show a persistent actionable notification and failed notifications cannot release prose',async()=>{
+    for (const failToast of [false,true]) {
+        const {app}=await prepare({failToast,generate:async()=>{throw new Error('Review service unavailable');}});
+        assert.deepEqual((await emit(app,['Mara waits by the desk.'],true)).text,['']);
+        assert.equal(app.story.get('grounded.knowledge.held.v1').draft,'Mara waits by the desk.');
+        if (!failToast) {
+            assert.match(app.toasts[0].message,/Review service unavailable.*View held reply/);
+            assert.equal(app.toasts[0].options.autoClose,false);
+        } else assert.match(app.logs.join('\n'),/Could not show review notification/);
+    }
 });
 if(failures.length)throw Error(failures.length+' knowledge-review checks failed');
