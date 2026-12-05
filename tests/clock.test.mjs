@@ -153,3 +153,23 @@ assert.equal(clock.utcStoryTime({...fresh(),minute:10}), '');
 assert.equal(clock.utcStoryTime({...fresh(),offset:0}), '');
 assert.equal(clock.utcStoryTime({...fresh(),date:'0000-01-01',minute:0,offset:840}), '');
 console.log('PASS: bare UTC/GMT anchors, zero-time zone conversion, UTC year/leap-day rollovers, fractional offsets and unknown-date/offset safety.');
+
+{
+    const evening = clock.readTimeEvidence(fresh(), '[Location: Bar | 2026-05-10 | 20:00 UTC+02:00]');
+    for (const place of ['[Location: Midnight Diner]', '[Location: Night Owl Club]', '[Place: Gate 3 pm]', '[Scene: Noon Street]']) {
+        assert.deepEqual(clock.readTimeEvidence(evening, place), evening, 'A place name is not time evidence: ' + place);
+    }
+    const labelled = clock.readTimeEvidence(evening, '[Scene: Midnight Diner | 23:30]');
+    assert.equal(labelled.minute, 1410); assert.equal(labelled.elapsed, 210);
+    const late = clock.readTimeEvidence(fresh(), '[2026-03-01 | 23:00 UTC+01:00]');
+    const morning = clock.readTimeEvidence(late, '[Time: 07:00]');
+    assert.equal(morning.date, '2026-03-02'); assert.equal(morning.elapsed, 480);
+    const earlier = clock.readTimeEvidence(late, '[Time: 22:00]');
+    assert.equal(earlier.date, '2026-03-02'); assert.equal(earlier.elapsed, 1380, 'An earlier wall clock never moves time backwards');
+    assert.equal(clock.readTimeEvidence(late, '[2026-03-01 | 22:00]').date, '2026-03-01', 'An explicit date still wins');
+    for (const [phrase, minutes] of [['Twenty-five minutes later, Mira returns.', 25], ['An hour and a half later, Mira returns.', 90],
+        ['Two and a half hours later, Mira returns.', 150], ['Forty-five minutes later, Mira returns.', 45]]) {
+        assert.equal(clock.readTimeEvidence(evening, phrase).elapsed, minutes, phrase);
+    }
+}
+console.log('PASS: place names are not clock evidence, earlier wall clocks advance to the next day, and spelled-out compound durations.');

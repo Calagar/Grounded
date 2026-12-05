@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — fixes
+
+- Reply check: shorten older story evidence to fit the remaining input allowance instead of withholding the reply. If the check still cannot fit, or output allowance runs out mid-reply, insert the already generated reply with a visible "not checked" warning.
+- Held replies: View held reply can now check the (editable) draft again and insert it, insert it without checking, or discard it.
+- Story clock: place names in `[Location:]`, `[Place:]`, `[Scene:]`, `[POI:]` and `[Route:]` fields are no longer read as times ("Midnight Diner", "Night Owl Club", "Gate 3 pm").
+- Story clock: an earlier wall-clock header without a date (23:00 → `[Time: 07:00]`) moves to the next day instead of running the clock backwards.
+- Story clock: recognize "Twenty-five minutes later", "An hour and a half later" and "Two and a half hours later".
+- Maps: fit portrait images by height instead of rejecting them (for example 1300×1400), and read JPEG dimensions after large EXIF/ICC/XMP metadata.
+- Context hooks no longer throw when no Grounded run is active and the host sends no continuity ID.
+- Build: work after a version bump and update every version string from the earlier build. `npm test` no longer rewrites `docs/LOCAL-TEST-RESULTS.json`; use `npm run test:report`.
+
 ## 0.5.3-alpha — token-check hotfix, 2026-12-04
 
 This in-place hotfix keeps the version and download filenames unchanged.

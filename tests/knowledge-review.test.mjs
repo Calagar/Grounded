@@ -133,13 +133,50 @@ await check('strict checking fits its request to available output and preflights
     const allowance={output:400,input:10000,needed:1500};const {app}=await prepare({allowance});
     await emit(app,['Mara waits.'],true);assert.equal(app.reviewCalls[0][1].max_tokens,400);
     const other={output:2048,input:120,needed:500};const second=await prepare({allowance:other});
-    assert.deepEqual((await emit(second.app,['Mara waits.'],true)).text,['']);assert.equal(second.app.reviewCalls.length,0);
-    assert.match(second.app.temp.get('grounded.knowledge-review'),/500 new input tokens.*120 available/);
+    assert.deepEqual((await emit(second.app,['Mara waits.'],true)).text,['Mara waits.'],'An allowance shortage releases the paid reply');
+    assert.equal(second.app.reviewCalls.length,0);assert.equal(second.app.story.has('grounded.knowledge.held.v1'),false);
+    assert.match(second.app.temp.get('grounded.knowledge-review'),/without the extra check.*500 new input tokens.*120 available/);
+    assert.match(second.app.toasts.at(-1).message,/inserted this reply without the extra model check/);
 });
-await check('allowance depletion during a response holds the full draft without an oversized request',async()=>{
+await check('long evidence is shortened to fit the input allowance instead of skipping the check',async()=>{
+    const canon='Author biography: Alex was a chef and bodyguard. '+'Background detail. '.repeat(1500);
+    const history=Array.from({length:40},(_,i)=>'Paragraph '+i+': '+'Mara and Alex talk about the weather. '.repeat(40));
+    const allowance={output:2048,input:6000,needed:messages=>Math.ceil(JSON.stringify(messages).length/4)};
+    const app=await open(['[Location: Hall]','Mara waits.'],{settings:{knowledgeReview:true},allowance});
+    await app.hooks.get('onGenerationRequested')({continuityId:'review'});
+    app.hooks.get('onTextAdventureInput')({continuityId:'review',mode:'dialogue',rawInputText:'I used to work in hospitality.'});
+    app.hooks.get('onContextBuilt')({continuityId:'review',messages:[{role:'system',content:canon},
+        ...history.map(content=>({role:'assistant',content})),{role:'user',content:'You say "I used to work in hospitality."'}]});
+    assert.deepEqual((await emit(app,['Mara nods.'],true)).text,['Mara nods.']);
+    assert.equal(app.reviewCalls.length,1);const evidence=app.reviewCalls[0][0][1].content;
+    assert.ok(JSON.stringify(app.reviewCalls[0][0]).length/4<=6000);
+    assert.match(evidence,/omittedOrShortenedEarlierContext/);assert.match(evidence,/Author biography/);
+    assert.match(evidence,/Paragraph 39/);assert.match(evidence,/hospitality/);
+});
+await check('allowance depletion during a response releases the reply with a warning instead of holding it',async()=>{
     const allowance={output:2048};const {app}=await prepare({allowance});allowance.output=27;
-    const draft='Mara waits beside the window.';assert.deepEqual((await emit(app,[draft],true)).text,['']);
-    assert.equal(app.reviewCalls.length,0);assert.equal(app.story.get('grounded.knowledge.held.v1').draft,draft);
+    const draft='Mara waits beside the window.';assert.deepEqual((await emit(app,[draft],true)).text,[draft]);
+    assert.equal(app.reviewCalls.length,0);assert.equal(app.story.has('grounded.knowledge.held.v1'),false);
+    assert.match(app.temp.get('grounded.knowledge-review'),/without the extra check/);
+});
+await check('a held reply can be checked again and inserted, inserted unchanged, or discarded',async()=>{
+    const hold=async generate=>{const {app,text}=await prepare({generate});
+        assert.deepEqual((await emit(app,['Mara says, "You were a chef."'],true)).text,['']);
+        await app.hooks.get('onGenerationEnd')({continuityId:'review'});return {app,text};};
+    let verdict={decision:'hold',edits:[]};
+    const first=await hold(async()=>response(verdict));
+    verdict={decision:'repair',edits:[{before:'You were a chef.',after:'What work did you do?',reason:'No disclosure.'}]};
+    await first.app.click('View held reply');await first.app.click('Check again and insert');
+    assert.deepEqual(first.app.appended,['Mara says, "What work did you do?"']);
+    assert.equal(first.app.story.get('grounded.knowledge.held.v1'),null);assert.match(first.text.at(-1),/What work did you do/);
+    const second=await hold(async()=>response({decision:'hold',edits:[]}));
+    await second.app.click('View held reply');await second.app.click('Check again and insert');
+    assert.deepEqual(second.app.appended,[]);assert.ok(second.app.story.get('grounded.knowledge.held.v1').draft);
+    await second.app.click('Insert without checking');assert.deepEqual(second.app.appended,['Mara says, "You were a chef."']);
+    const third=await hold(async()=>response({decision:'hold',edits:[]}));
+    await third.app.click('View held reply');await third.app.click('Discard held reply');
+    assert.deepEqual(third.app.appended,[]);assert.equal(third.app.story.get('grounded.knowledge.held.v1'),null);
+    await third.app.click('View held reply');assert.ok(third.app.modal().content.some(p=>/No held reply/.test(p.text||'')));
 });
 await check('new strict-mode opt-in survives reload and older hosts without allowance APIs retain compatibility',async()=>{
     const text=['[Location: Hall]','Mara waits.'];const app=await open(text);
@@ -165,5 +202,10 @@ await check('held replies show a persistent actionable notification and failed n
             assert.equal(app.toasts[0].options.autoClose,false);
         } else assert.match(app.logs.join('\n'),/Could not show review notification/);
     }
+});
+await check('context hooks without a current run or continuity ID do not throw',async()=>{
+    const app=await open(['[Location: Hall]','Mara waits.']);
+    assert.equal(app.hooks.get('onBeforeContextBuild')({}),undefined);
+    assert.equal(app.hooks.get('onContextBuilt')({messages:[{role:'system',content:'x'}]}),undefined);
 });
 if(failures.length)throw Error(failures.length+' knowledge-review checks failed');

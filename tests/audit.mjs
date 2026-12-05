@@ -13,6 +13,7 @@ for(const file of files){
     if(!suite.passed)console.error(suite.error);
 }
 const report={version,node:process.version,generatedAtUTC:new Date().toISOString(),suites,passed:suites.every(s=>s.passed),scope:'Local script/runtime checks only; model observations are recorded separately.'};
-fs.writeFileSync(new URL('../docs/LOCAL-TEST-RESULTS.json',import.meta.url),JSON.stringify(report,null,2)+'\n');
+// Only refresh the published report on request, so an ordinary test run leaves the working tree clean.
+if(process.argv.includes('--write-report'))fs.writeFileSync(new URL('../docs/LOCAL-TEST-RESULTS.json',import.meta.url),JSON.stringify(report,null,2)+'\n');
 console.log(`${suites.filter(s=>s.passed).length}/${suites.length} suites passed`);
 if(!report.passed)process.exitCode=1;

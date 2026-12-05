@@ -84,6 +84,17 @@ assert.equal(fresh.imageInfo('data:image/png;base64,' + largeImage.toString('bas
 const oversized = Buffer.from(png.split(',')[1], 'base64'); oversized.writeUInt32BE(20000, 16);
 assert.throws(() => fresh.imageInfo('data:image/png;base64,' + oversized.toString('base64')), /dimensions/);
 
+// Ordinary portrait maps fit by height; JPEG frame headers after large metadata are still read.
+const portrait = Buffer.from(png.split(',')[1], 'base64'); portrait.writeUInt32BE(1300, 16); portrait.writeUInt32BE(1400, 20);
+const portraitOptions = { settings: { poiTracking: true }, files: ['data:image/png;base64,' + portrait.toString('base64')] };
+const tall = await open(text, portraitOptions);
+await tall.click('Import map image');
+assert.deepEqual([tall.visual().sheets[0].width, tall.visual().sheets[0].height], [1114, 1200], 'A 1300x1400 map is fitted, not rejected');
+const segment = (marker, size) => { const part = Buffer.alloc(size + 2); part[0] = 255; part[1] = marker; part.writeUInt16BE(size, 2); return part; };
+const frame = segment(192, 17); frame[4] = 8; frame.writeUInt16BE(1000, 5); frame.writeUInt16BE(1600, 7);
+const jpeg = Buffer.concat([Buffer.from([255, 216]), segment(225, 65533), segment(226, 60000), frame, Buffer.from([255, 217])]);
+assert.deepEqual(fresh.imageInfo('data:image/jpeg;base64,' + jpeg.toString('base64')), { width: 1600, height: 1000, bytes: jpeg.length });
+
 const denied = await open(text, { settings: { poiTracking: true }, permission: false, grantPermission: false, files: [png] });
 await denied.click('Import map image');
 assert.equal(denied.fileOptions.length, 0);
