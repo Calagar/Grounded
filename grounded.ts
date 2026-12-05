@@ -599,8 +599,17 @@ async function scanStoryTime(clock: StoryClock): Promise<StoryClock> {
     }
 }
 
+// Resonance cannot read Grounded's script storage, so the current clock is shared as a message.
+const RESONANCE_SCRIPT_ID = "e3f3ec95-e408-4737-8432-b6479d1f9ec6";
+
+async function shareStoryTime(time: StoryTime): Promise<void> {
+    try { await api.v1.messaging?.send?.(RESONANCE_SCRIPT_ID, { type: "grounded.clock.v1", time }); }
+    catch { /* Resonance is optional and may not be installed. */ }
+}
+
 async function showStoryTime(clock: StoryClock): Promise<void> {
     const time = storyClockTime(clock);
+    await shareStoryTime(time);
     await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-calendar", calendarStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-face", wallStoryTime(time));

@@ -1022,8 +1022,18 @@ async function scanStoryTime(clock) {
         return clock;
     }
 }
+const RESONANCE_SCRIPT_ID = "e3f3ec95-e408-4737-8432-b6479d1f9ec6";
+async function shareStoryTime(time) {
+    try {
+        await api.v1.messaging?.send?.(RESONANCE_SCRIPT_ID, {
+            type: "grounded.clock.v1",
+            time
+        });
+    } catch  {}
+}
 async function showStoryTime(clock) {
     const time = storyClockTime(clock);
+    await shareStoryTime(time);
     await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-calendar", calendarStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-face", wallStoryTime(time));

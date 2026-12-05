@@ -8,6 +8,7 @@
 - Story clock: an earlier wall-clock header without a date (23:00 → `[Time: 07:00]`) moves to the next day instead of running the clock backwards.
 - Story clock: recognize "Twenty-five minutes later", "An hour and a half later" and "Two and a half hours later".
 - Maps: fit portrait images by height instead of rejecting them (for example 1300×1400), and read JPEG dimensions after large EXIF/ICC/XMP metadata.
+- Share the current story clock with Resonance through script messaging (script storage is separate per script). Requires Resonance Native Bridge 0.9.5-alpha.
 - Context hooks no longer throw when no Grounded run is active and the host sends no continuity ID.
 - Build: work after a version bump and update every version string from the earlier build. `npm test` no longer rewrites `docs/LOCAL-TEST-RESULTS.json`; use `npm run test:report`.
 

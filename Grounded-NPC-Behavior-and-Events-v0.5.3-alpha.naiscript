@@ -3,7 +3,7 @@ compatibilityVersion: naiscript-1.0
 id: ad2508a3-f41d-4354-a3ba-835b2e610b32
 name: Grounded — NPC Behavior & Events
 createdAt: 1795945789923
-updatedAt: 1796464202187
+updatedAt: 1796464355348
 version: 0.5.3-alpha
 author: Adam Sas
 description: NPC continuity, individual knowledge, player boundaries, story time, optional events, NPC archives and a story-independent POI map.
@@ -1034,8 +1034,18 @@ async function scanStoryTime(clock) {
         return clock;
     }
 }
+const RESONANCE_SCRIPT_ID = "e3f3ec95-e408-4737-8432-b6479d1f9ec6";
+async function shareStoryTime(time) {
+    try {
+        await api.v1.messaging?.send?.(RESONANCE_SCRIPT_ID, {
+            type: "grounded.clock.v1",
+            time
+        });
+    } catch  {}
+}
 async function showStoryTime(clock) {
     const time = storyClockTime(clock);
+    await shareStoryTime(time);
     await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-calendar", calendarStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-face", wallStoryTime(time));
