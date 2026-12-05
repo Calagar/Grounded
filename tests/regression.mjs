@@ -203,6 +203,8 @@ const context = await firstTurn.context('What happens next?');
 assert.match(context, /\[GROUNDED_SCENE_STATE\]/);
 assert.match(context, /Ivo \(present\)[^\n]+ORCHID SEVEN/);
 assert.match(context, /\[GROUNDED_PLAYER_HANDOFF\]/);
+assert.match(context, /do not narrate their bodily sensations or involuntary reactions/, 'The player body is covered by the handoff');
+assert.match(context, /Escalate at most one step per turn/);
 assert.match(firstTurn.temp.get('grounded.scene-cast'), /Mira · present/, 'Starting a continuation refreshes the visible tracker immediately');
 await firstTurn.hooks.get('onResponse')({ continuityId: 'test-turn', text: ['Nora waited.'], final: true });
 await firstTurn.hooks.get('onGenerationEnd')({ continuityId: 'test-turn' });
