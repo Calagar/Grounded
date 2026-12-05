@@ -205,6 +205,8 @@ assert.match(context, /Ivo \(present\)[^\n]+ORCHID SEVEN/);
 assert.match(context, /\[GROUNDED_PLAYER_HANDOFF\]/);
 assert.match(context, /do not narrate their bodily sensations or involuntary reactions/, 'The player body is covered by the handoff');
 assert.match(context, /Escalate at most one step per turn/);
+assert.match(context, /Realistic romance pace: .*No instant love/, 'Romance pacing is repeated in the late author reminder');
+assert.match(context, /eager sexual reciprocation is not the default/);
 assert.match(firstTurn.temp.get('grounded.scene-cast'), /Mira · present/, 'Starting a continuation refreshes the visible tracker immediately');
 await firstTurn.hooks.get('onResponse')({ continuityId: 'test-turn', text: ['Nora waited.'], final: true });
 await firstTurn.hooks.get('onGenerationEnd')({ continuityId: 'test-turn' });

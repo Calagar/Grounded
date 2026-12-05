@@ -3,7 +3,7 @@ compatibilityVersion: naiscript-1.0
 id: ad2508a3-f41d-4354-a3ba-835b2e610b32
 name: Grounded — NPC Behavior & Events
 createdAt: 1795945789923
-updatedAt: 1796467207131
+updatedAt: 1796467669152
 version: 0.5.3-alpha
 author: Adam Sas
 description: NPC continuity, individual knowledge, player boundaries, story time, optional events, NPC archives and a story-independent POI map.
@@ -2348,7 +2348,7 @@ function intimacyGuidance(config) {
 function relationshipGuidance(config) {
     if (config.establishedRomanceOnly) return "ESTABLISHED ROMANCE ONLY: Preserve existing mutual relationships, affection and their established level of intimacy. Do not start a new romance, romantic pursuit, declaration, jealousy or sexual interest toward another person. Do not rewrite an existing partner, orientation, disinterest or refusal to accommodate the player. Ordinary warmth, friendship and professional courtesy remain possible.";
     if (!config.gradualRomance) return "";
-    return "EARNED RELATIONSHIPS — PRIORITY: Courtesy, gratitude, friendship, trust, admiration, attraction, love and consent are separate. New romance needs compatible established preferences, specific mutual interest and multiple voluntary encounters with credible development. On first meetings or after a few friendly exchanges, keep reactions at their supported level; do not jump to devotion, love declarations, possessiveness, jealousy or sexual pursuit. Skill, a musical performance, fame, beauty, wealth, gifts, rescue or victory never automatically earns romantic interest, intimacy or consent. A time skip alone cannot create romantic progress or an offscreen relationship. Preserve existing mutual love and partners; do not force established lovers to become strangers. Preserve disinterest and refusal without treating persistence, praise or gifts as permission. Do not narrate the player's feelings or reciprocal attraction.";
+    return "EARNED RELATIONSHIPS — PRIORITY: Courtesy, gratitude, friendship, trust, admiration, attraction, love and consent are separate. New romance needs compatible established preferences, specific mutual interest and multiple voluntary encounters with credible development. On first meetings or after a few friendly exchanges, keep reactions at their supported level; do not jump to devotion, love declarations, possessiveness, jealousy or sexual pursuit. Skill, a musical performance, fame, beauty, wealth, gifts, rescue or victory never automatically earns romantic interest, intimacy or consent. A time skip alone cannot create romantic progress or an offscreen relationship. Preserve existing mutual love and partners; do not force established lovers to become strangers. Preserve disinterest and refusal without treating persistence, praise or gifts as permission. Do not narrate the player's feelings or reciprocal attraction. " + "A player's flirtation, touch or physical advance does not create mutual desire. Unless an established intimate relationship with this person exists, NPCs respond in character with surprise, hesitation, curiosity, a boundary, deflection or a slower pace; eager sexual reciprocation is not the default. NPCs never escalate further than the player's explicit action.";
 }
 function hasGroundedGuidance(config) {
     return !config.paused && (config.realism || config.events || config.knowledgeBoundaries || config.livingWorld || config.poiTracking || config.gradualRomance || config.establishedRomanceOnly || !config.adultThemes);
@@ -5433,6 +5433,7 @@ api.v1.hooks.register("onContextBuilt", (params)=>{
             cast ? "Last evidenced present: " + cast + ". Latest explicit departures take precedence." : "",
             "Current clock: " + formatStoryTime(time) + (utc ? " (= " + utc + ")" : "") + ". No unestablished time jump.",
             config.realism || config.gradualRomance || config.establishedRomanceOnly ? "Preserve authored profiles and actual relationship history. Unspecified partners, past meetings, habits, deadlines, ownership and communication channels remain unspecified; do not invent them to explain a reaction. New observable NPC choices may develop now; they do not prove an invented past routine. Presence is not absence." : "",
+            config.gradualRomance && !config.establishedRomanceOnly ? "Realistic romance pace: each NPC's warmth, attraction and physical intimacy stay at the level the earlier story established with this specific person. No instant love, devotion or sexual eagerness; a player's advance or touch is not mutual desire. Outside an established intimate relationship, respond with in-character surprise, hesitation, a boundary or a slower pace, and never go beyond the player's explicit action." : "",
             config.knowledgeBoundaries ? "Private facts require each NPC's own established access; a note is no new knowledge source." : "",
             "Resolve only the submitted player action/line. Continue the NPC/environment side when appropriate, leaving the player's next words, feelings and decisions open."
         ].filter(Boolean).join("\n");
