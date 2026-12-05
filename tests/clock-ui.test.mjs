@@ -74,3 +74,13 @@ await check('ordinary, preview and empty continuations do not invent elapsed tim
     assert.equal(app.temp.get('grounded.clock-calendar'),'Calendar date: unspecified');
 });
 if(failures.length)throw Error(failures.length+' clock UI checks failed');
+
+{
+    const app = await open(['[Location: Hall | 2026-05-10 | 20:00 UTC+02:00]', 'Mara waits.']);
+    const shared = app.messages.filter(message => message.data.type === 'grounded.clock.v1').at(-1);
+    assert.equal(shared.target, 'e3f3ec95-e408-4737-8432-b6479d1f9ec6');
+    assert.equal(shared.data.time.date, '2026-05-10'); assert.equal(shared.data.time.minute, 1200);
+    const missing = await open(['Mara waits.'], { failMessages: true });
+    assert.match(missing.temp.get('grounded.story-time'), /Day 1/);
+    console.log('PASS: the current story clock is shared with Resonance, and a missing Resonance script is harmless.');
+}

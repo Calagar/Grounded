@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+let lastMessages;
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const version = JSON.parse(read('../package.json')).version;
@@ -83,7 +84,9 @@ async function open(script, text, settings = {}, savedScene, load = true, savedC
         await hooks.get('onGenerationRequested')(params);
         const before = hooks.get('onBeforeContextBuild')(params);
         const messages = [{ role: 'system', content: before.systemPrompt.content }, { role: 'user', content: prose }];
-        return hooks.get('onContextBuilt')({ ...params, messages })?.messages[0].content;
+        const built = hooks.get('onContextBuilt')({ ...params, messages })?.messages;
+        lastMessages = built;
+        return built?.[0].content;
     };
     const timePanel = panel.content.find(part => part.title === 'Story time');
     const refreshTime = () => timePanel.content.find(part => part.text === 'Refresh story time').callback();
@@ -203,6 +206,10 @@ const context = await firstTurn.context('What happens next?');
 assert.match(context, /\[GROUNDED_SCENE_STATE\]/);
 assert.match(context, /Ivo \(present\)[^\n]+ORCHID SEVEN/);
 assert.match(context, /\[GROUNDED_PLAYER_HANDOFF\]/);
+assert.match(context, /do not narrate their bodily sensations or involuntary reactions/, 'The player body is covered by the handoff');
+assert.match(context, /Escalate at most one step per turn/);
+assert.match(lastMessages.map(message => message.content).join('\n'), /\[GROUNDED_AUTHOR_CONTINUITY\][\s\S]*Realistic romance pace: .*No instant love/, 'Romance pacing is repeated in the late author reminder');
+assert.match(context, /eager sexual reciprocation is not the default/);
 assert.match(firstTurn.temp.get('grounded.scene-cast'), /Mira · present/, 'Starting a continuation refreshes the visible tracker immediately');
 await firstTurn.hooks.get('onResponse')({ continuityId: 'test-turn', text: ['Nora waited.'], final: true });
 await firstTurn.hooks.get('onGenerationEnd')({ continuityId: 'test-turn' });

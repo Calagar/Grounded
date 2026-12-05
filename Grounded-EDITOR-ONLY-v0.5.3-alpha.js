@@ -728,14 +728,25 @@ function readTimeBlock(value, prose) {
         eight: 8,
         nine: 9,
         ten: 10,
+        eleven: 11,
+        twelve: 12,
+        thirteen: 13,
+        fourteen: 14,
         fifteen: 15,
+        sixteen: 16,
+        seventeen: 17,
+        eighteen: 18,
+        nineteen: 19,
         twenty: 20,
         thirty: 30,
+        forty: 40,
+        fifty: 50,
         sixty: 60
     };
+    const numberWord = (text)=>text.split(/[- ]/).reduce((sum, part)=>sum + (numbers[part] ?? NaN), 0);
     const heading = /^\s*\[([^\]\n]{1,500})\]/.exec(prose)?.[1];
-    const amountPattern = "(?:\\d+(?:\\.\\d+)?|half (?:a|an)|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty)";
-    const durationPattern = `${amountPattern}\\s+(?:minutes?|hours?|days?|weeks?|months?|years?)`;
+    const amountPattern = "(?:\\d+(?:\\.\\d+)?|half (?:a|an)|(?:twenty|thirty|forty|fifty)[- ](?:one|two|three|four|five|six|seven|eight|nine)|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty)";
+    const durationPattern = `${amountPattern}(?:\\s+and\\s+a\\s+half)?\\s+(?:minutes?|hours?|days?|weeks?|months?|years?)(?:\\s+and\\s+a\\s+half)?`;
     const durationList = `${durationPattern}(?:\\s+(?:and\\s+)?${durationPattern}){0,3}`;
     const explicitSkip = heading && /^(?:time\s*(?:skip|jump)|elapsed)\s*:/i.test(heading);
     const narrative = heading ? prose.slice(prose.indexOf("]") + 1).trimStart() : prose.trimStart();
@@ -749,12 +760,12 @@ function readTimeBlock(value, prose) {
     const duration = bareSkip || !future && (transition?.[1] || transition?.[2]);
     if (duration) {
         const steps = [];
-        const token = new RegExp(`(${amountPattern})\\s+(minutes?|hours?|days?|weeks?|months?|years?)`, "gi");
+        const token = new RegExp(`(${amountPattern})(\\s+and\\s+a\\s+half)?\\s+(minutes?|hours?|days?|weeks?|months?|years?)(\\s+and\\s+a\\s+half)?`, "gi");
         for (const match of duration.matchAll(token)){
             const text = match[1].toLowerCase();
             const number = Number(text);
-            const amount = text.startsWith("half ") ? 0.5 : Number.isFinite(number) ? number : numbers[text];
-            const unit = match[2].toLowerCase().replace(/s$/, "");
+            const amount = (text.startsWith("half ") ? 0.5 : Number.isFinite(number) ? number : numberWord(text)) + (match[2] || match[4] ? 0.5 : 0);
+            const unit = match[3].toLowerCase().replace(/s$/, "");
             steps.push({
                 amount,
                 unit
@@ -791,14 +802,15 @@ function readTimeBlock(value, prose) {
             lastTransition: "midnight"
         };
     }
-    if (heading && !explicitSkip && !bareSkip) {
-        const date = storyDateIn(heading);
-        const rawDay = /\bDay\s+(\d{1,6})\b/i.exec(heading);
+    const timeHeading = heading ? heading.split(/\s*\|\s*/).filter((part)=>!/^\s*(?:Location|Place|Scene|POI|Route)\s*:/i.test(part)).join(" | ") : "";
+    if (heading && timeHeading.trim() && !explicitSkip && !bareSkip) {
+        const date = storyDateIn(timeHeading);
+        const rawDay = /\bDay\s+(\d{1,6})\b/i.exec(timeHeading);
         const day = rawDay && Number(rawDay[1]) >= 1 ? rawDay : null;
-        const offsetText = /\b(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?\b/i.exec(heading)?.[0];
-        const time = /\b(?:([01]?\d|2[0-3]):([0-5]\d)\s*(am|pm)?|([1-9]|1[0-2])\s*(am|pm))\b/i.exec(offsetText ? heading.replace(offsetText, "") : heading);
+        const offsetText = /\b(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?\b/i.exec(timeHeading)?.[0];
+        const time = /\b(?:([01]?\d|2[0-3]):([0-5]\d)\s*(am|pm)?|([1-9]|1[0-2])\s*(am|pm))\b/i.exec(offsetText ? timeHeading.replace(offsetText, "") : timeHeading);
         const offset = offsetText ? parseUtcOffset(offsetText) : null;
-        const period = /\b(early morning|late morning|morning|afternoon|evening|midnight|noon|night)\b/i.exec(heading)?.[1]?.toLowerCase();
+        const period = /\b(early morning|late morning|morning|afternoon|evening|midnight|noon|night)\b/i.exec(timeHeading)?.[1]?.toLowerCase();
         let minute = null;
         if (time) {
             let hour = Number(time[1] || time[4]);
@@ -816,7 +828,7 @@ function readTimeBlock(value, prose) {
             next.day = storyDay;
         } else {
             let dayShift = date && next.date ? Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(next.date + "T00:00:00Z")) / 86400000) : day && next.day !== null ? Number(day[1]) - next.day : 0;
-            if (!date && !day && !/^Date\s*:/i.test(heading) && !/\b\d{4}-\d{2}-\d{2}\b/.test(heading) && minute !== null && next.minute !== null && next.minute >= 1080 && minute <= 360 && minute < next.minute) dayShift = 1;
+            if (!date && !day && !/^Date\s*:/i.test(timeHeading) && !/\b\d{4}-\d{2}-\d{2}\b/.test(timeHeading) && minute !== null && next.minute !== null && (offset === null || next.offset !== null) && minute - next.minute + (offset !== null && next.offset !== null ? next.offset - offset : 0) < 0) dayShift = 1;
             let storyDayShift = dayShift;
             if (next.minute !== null && minute !== null && (!date || next.date)) {
                 const comparableZones = offset === null || next.offset !== null;
@@ -1010,8 +1022,18 @@ async function scanStoryTime(clock) {
         return clock;
     }
 }
+const RESONANCE_SCRIPT_ID = "e3f3ec95-e408-4737-8432-b6479d1f9ec6";
+async function shareStoryTime(time) {
+    try {
+        await api.v1.messaging?.send?.(RESONANCE_SCRIPT_ID, {
+            type: "grounded.clock.v1",
+            time
+        });
+    } catch  {}
+}
 async function showStoryTime(clock) {
     const time = storyClockTime(clock);
+    await shareStoryTime(time);
     await api.v1.tempStorage.set("grounded.story-time", formatStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-calendar", calendarStoryTime(time));
     await api.v1.tempStorage.set("grounded.clock-face", wallStoryTime(time));
@@ -1579,7 +1601,7 @@ function playerHandoff(config) {
         PLAYER_HANDOFF,
         config.playerName ? `PLAYER ONLY: ${config.playerName}. Every name listed here is controlled by the user, including in third-person narration.` : "The user's player character is controlled by the user.",
         "Write only the NPC and environment side of this continuation. Resolve only the actions and exact dialogue the user explicitly supplied for the current player turn. Earlier story text, including previously generated player actions or speech, establishes history and never authorizes another player turn. A bare Continue, Retry or scene heading authorizes no new player action.",
-        "Never invent, extend or complete the player's dialogue, including greetings, explanations, apologies, answers or trailing sentences. Do not choose their thoughts, feelings, motives, consent or voluntary movements. Keep their position unless the user moves them or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm.",
+        "Never invent, extend or complete the player's dialogue, including greetings, explanations, apologies, answers or trailing sentences. Do not choose their thoughts, feelings, motives, consent or voluntary movements. Their body is theirs too: do not narrate their bodily sensations or involuntary reactions (arousal, blushing, racing heart, shivers, breathing) unless the user stated them this turn, and let NPCs react only to what the user actually wrote. Keep their position unless the user moves them or an external force moves them. Show NPC actions and observable consequences, including credible involuntary harm.",
         "Do not turn earlier player speech into a fresh utterance with 'you repeat', 'you echo', 'you reply' or a paraphrase. A submitted SAY is already the player's utterance: respond from the NPC side without adding another player line, tone or gesture. NPC commands, threats and 'non-negotiable' invitations do not authorize player agreement, obedience or a reply; leave that choice open.",
         "A player's question is not an offer, promise or acceptance. Preserve explicit non-agreement: never describe an unanswered demand as an accepted deal or infer an intention to comply. Describe NPC expectations as their expectations, never as the player's commitment or inner experience.",
         "Finding or noticing an NPC does not authorize approaching, addressing or apologizing to them. Waiting or looking does not authorize starting a conversation. An NPC may act or speak within established perception and distance; leave the player's response unwritten.",
@@ -1863,20 +1885,21 @@ Separate author/narrator/player biography, Memory, Lorebook facts and private th
 Require an established disclosure, witnessed event, prior relationship with actual access, or a credible delivered source. Presence alone is not universal hearing. Respect distance, soundproofing, viewpoint, time and information channels. Do not invent a source, earlier conversation or special sense to excuse a leak.
 A broad disclosure does not establish a more specific private fact. An industry is not an exact occupation; an observed skill or manner is not a past career, financial history, medical condition, relationship, secret plan or identity. Guesses must remain uncertain and may ask, never smuggle the hidden answer into a leading question as certain knowledge.
 An NPC's earlier unsupported assertion is not evidence that they learned it. Each other NPC needs their own information path. Someone may know their own biography. Preserve real prior disclosures and ordinary visible observations; do not make everyone ignorant or delete legitimate questions.
-The current user input has its stated mode: private DO thoughts and story notes are not spoken dialogue. Audit every new player sentence against the actual submitted input. A bare continuation authorizes no player speech, glance, nod, noticing, answer, emotion or voluntary movement. Delete invented player clauses and any subsequent NPC passage that depends on their invented disclosure. A made-up player utterance in this draft never authorizes an NPC to learn its contents. Preserve the exact submitted input and already accepted history; do not add, extend or rewrite the player's actual words or choices.
+The current user input has its stated mode: private DO thoughts and story notes are not spoken dialogue. Audit every new player sentence against the actual submitted input. A bare continuation authorizes no player speech, glance, nod, noticing, answer, emotion, bodily sensation, involuntary physical reaction or voluntary movement. Delete invented player clauses and any subsequent NPC passage that depends on their invented disclosure. A made-up player utterance in this draft never authorizes an NPC to learn its contents. Preserve the exact submitted input and already accepted history; do not add, extend or rewrite the player's actual words or choices.
 Audit asserted offscreen activities, past routines, future schedules and relationships when an NPC claims to know them. Do not excuse a newly invented specific source or event. New observable NPC actions may develop normally; they need not have been announced in the earlier story.
 Stay within this scope. Do not rewrite style, smooth prose, remove ordinary facial expressions or police an NPC's own feelings and choices. An NPC may accept a stated privacy boundary, show no surprise, smile or nod without an earlier author note authorizing that reaction. Repair only a clear information-access or player-control violation; uncertain stylistic preferences are not violations. State the actual unsupported fact or unauthorized player act in each edit reason.
 Return JSON only, exactly {"decision":"pass"|"repair"|"hold","edits":[{"before":"exact unique draft substring","after":"minimal replacement","reason":"brief information-access reason"}]}.
 Use pass with an empty edits array if access is supported or there is no knowledge-dependent claim.
 For repair, give at most six non-overlapping exact replacements. Remove only unsupported certainty, replace it with a natural broad question or uncertainty, and preserve the rest of the same-language prose, NPC voice and player turn. Do not create any new factual claim, event or player action. Keep replacements short.
 Use hold if reliable minimal repair is not possible. Do not output an explanation outside JSON.`;
-function reviewEvidence(messages, run) {
-    const data = messages.filter((message)=>typeof message.content === "string" && !/^\[GROUNDED_AUTHOR_(?:CONTINUITY|EVENT_CUE)\]/.test(message.content)).map((message)=>({
+function reviewContextData(messages) {
+    return messages.filter((message)=>typeof message.content === "string" && !/^\[GROUNDED_AUTHOR_(?:CONTINUITY|EVENT_CUE)\]/.test(message.content)).map((message)=>({
             role: String(message.role || ""),
             content: String(message.content).replace(/\[(GROUNDED_[A-Z0-9_]+)\][\s\S]*?\[\/\1\]/g, "").trim()
         })).filter((message)=>message.content);
-    const full = JSON.stringify({
-        context: data,
+}
+function reviewBase(run) {
+    return {
         currentUserInput: lastSubmittedInput?.id === run.id ? lastSubmittedInput : null,
         playerControlled: run.settings.playerName || "the user/player",
         authorCanonNotSharedKnowledge: run.settings.notes,
@@ -1885,11 +1908,49 @@ function reviewEvidence(messages, run) {
                 name: actor.name,
                 facts: actor.knowledge
             })) || []
+    };
+}
+function reviewEvidence(run, limit = 64000) {
+    const context = run.reviewContext || [];
+    const base = run.reviewBase || {};
+    const full = JSON.stringify({
+        context,
+        ...base
     });
-    return full.length <= 64000 ? full : JSON.stringify({
+    if (full.length <= limit) return full;
+    let budget = Math.max(400, limit - JSON.stringify(base).length - 120);
+    const system = context.filter((message)=>message.role === "system");
+    const story = context.filter((message)=>message.role !== "system");
+    let systemBudget = Math.min(Math.floor(budget * 0.35), system.reduce((sum, message)=>sum + message.content.length + 40, 0));
+    const keptSystem = [];
+    for (const message of system){
+        if (systemBudget <= 80) break;
+        const content = message.content.length + 40 <= systemBudget ? message.content : message.content.slice(0, systemBudget - 60) + " …[shortened]";
+        keptSystem.push({
+            role: message.role,
+            content
+        });
+        systemBudget -= content.length + 40;
+    }
+    budget -= JSON.stringify(keptSystem).length;
+    const keptStory = [];
+    for(let index = story.length - 1; index >= 0 && budget > 80; index--){
+        const message = story[index];
+        const content = message.content.length + 40 <= budget ? message.content : "[shortened] … " + message.content.slice(-(budget - 60));
+        keptStory.unshift({
+            role: message.role,
+            content
+        });
+        budget -= content.length + 40;
+    }
+    return JSON.stringify({
         truncated: true,
-        beginning: full.slice(0, 20000),
-        latest: full.slice(-40000)
+        omittedOrShortenedEarlierContext: true,
+        context: [
+            ...keptSystem,
+            ...keptStory
+        ],
+        ...base
     });
 }
 function checkedKnowledgeEdits(draft, value) {
@@ -1920,29 +1981,156 @@ function checkedKnowledgeEdits(draft, value) {
         reasons: value.edits.map((edit)=>edit.reason.trim().slice(0, 400))
     };
 }
+async function loadHeldKnowledgeReply() {
+    if (heldKnowledgeReply) return heldKnowledgeReply;
+    try {
+        const value = await api.v1.storyStorage.get(HELD_KNOWLEDGE_REPLY);
+        return value && typeof value.draft === "string" && value.draft ? value : null;
+    } catch  {
+        return null;
+    }
+}
+async function clearHeldKnowledgeReply() {
+    heldKnowledgeReply = null;
+    try {
+        await api.v1.storyStorage.set(HELD_KNOWLEDGE_REPLY, null);
+    } catch (error) {
+        api.v1.log("[Grounded] Could not clear the saved held reply: " + errorText(error));
+    }
+}
+async function insertHeldReply(text) {
+    const granted = await api.v1.permissions.has("documentEdit") || await api.v1.permissions.request("documentEdit", "Grounded adds the held reply you approved to the end of the story.");
+    if (!granted) {
+        await showStatus("Story editing permission was not granted; the held reply is unchanged.");
+        return false;
+    }
+    await api.v1.document.append(text);
+    await clearHeldKnowledgeReply();
+    try {
+        currentClock = await scanStoryTime(currentClock);
+        await api.v1.historyStorage.set(CLOCK_KEY, currentClock);
+        await showStoryTime(currentClock);
+    } catch (error) {
+        api.v1.log("[Grounded] Could not refresh story time after insertion: " + errorText(error));
+    }
+    return true;
+}
+async function recheckHeldReply(value, draft) {
+    const source = {
+        reviewContext: value.context,
+        reviewBase: value.base,
+        reviewEvidence: value.evidence,
+        reviewDraft: draft
+    };
+    if (!source.reviewEvidence) throw new Error("The story evidence for this reply was not saved. Insert it yourself or discard it.");
+    const maxTokens = await reviewOutputLimit();
+    const messages = await fitKnowledgeReview(source);
+    const result = await api.v1.generate(messages, {
+        model: KNOWLEDGE_REVIEW_MODEL,
+        max_tokens: maxTokens,
+        temperature: 0
+    }, undefined, "background");
+    const raw = String(result?.choices?.[0]?.text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    return checkedKnowledgeEdits(draft, JSON.parse(raw));
+}
 async function showHeldKnowledgeReply() {
-    let value = heldKnowledgeReply;
-    if (!value) try {
-        value = await api.v1.storyStorage.get(HELD_KNOWLEDGE_REPLY) || null;
-    } catch  {}
-    await api.v1.ui.modal.open({
+    const value = await loadHeldKnowledgeReply();
+    let draft = value?.draft || "", modal, busy = false;
+    const action = (run)=>async ()=>{
+            if (busy) return;
+            if (active) {
+                await showStatus("Wait for the current continuation to finish before changing the held reply.");
+                return;
+            }
+            busy = true;
+            try {
+                await run();
+            } finally{
+                busy = false;
+            }
+        };
+    modal = await api.v1.ui.modal.open({
         title: "Held reply — author review",
         size: "large",
-        content: [
+        content: !value ? [
             {
                 type: "text",
-                text: value ? "This proposed reply was withheld from the story. " + value.reason : "No held reply for this story."
+                text: "No held reply for this story."
+            }
+        ] : [
+            {
+                type: "text",
+                text: "This proposed reply was withheld from the story. " + value.reason
             },
-            ...value ? [
-                {
-                    type: "multilineTextInput",
-                    label: "Proposed text",
-                    initialValue: value.draft,
-                    style: {
-                        minHeight: "260px"
-                    }
+            {
+                type: "multilineTextInput",
+                label: "Proposed text · you may edit it before inserting",
+                initialValue: value.draft,
+                style: {
+                    minHeight: "260px"
+                },
+                onChange: (text)=>{
+                    draft = text;
                 }
-            ] : []
+            },
+            {
+                type: "button",
+                text: "Check again and insert",
+                disabledWhileCallbackRunning: true,
+                callback: action(async ()=>{
+                    if (!draft.trim()) return;
+                    await showStatus("Checking the held reply…");
+                    try {
+                        const accepted = await recheckHeldReply(value, draft);
+                        if (await insertHeldReply(accepted.text)) {
+                            await showKnowledgeReviewStatus(accepted.count ? `Held reply checked: ${accepted.count} passage(s) corrected and inserted.` : "Held reply checked and inserted.");
+                            await showStatus("The held reply was checked and added to the story.");
+                            await modal?.close();
+                        }
+                    } catch (error) {
+                        const next = {
+                            ...value,
+                            draft,
+                            reason: errorText(error).slice(0, 500)
+                        };
+                        heldKnowledgeReply = next;
+                        try {
+                            await api.v1.storyStorage.set(HELD_KNOWLEDGE_REPLY, next);
+                        } catch  {}
+                        await showStatus("The held reply is still held: " + next.reason);
+                        await modal?.close();
+                        await showHeldKnowledgeReply();
+                    }
+                })
+            },
+            {
+                type: "button",
+                text: "Insert without checking",
+                disabledWhileCallbackRunning: true,
+                callback: action(async ()=>{
+                    if (!draft.trim()) return;
+                    if (await insertHeldReply(draft)) {
+                        await showKnowledgeReviewStatus("Held reply inserted by the author without the extra check.");
+                        await showStatus("The held reply was added to the story.");
+                        await modal?.close();
+                    }
+                })
+            },
+            {
+                type: "button",
+                text: "Discard held reply",
+                disabledWhileCallbackRunning: true,
+                callback: action(async ()=>{
+                    await clearHeldKnowledgeReply();
+                    await showKnowledgeReviewStatus("Held reply discarded. Use Retry or continue normally.");
+                    await showStatus("The held reply was discarded. The story is unchanged.");
+                    await modal?.close();
+                })
+            },
+            {
+                type: "text",
+                text: "Inserted text is added to the end of the story. If you have continued since it was held, review where it fits first."
+            }
         ]
     });
 }
@@ -1966,7 +2154,7 @@ async function notifyReviewBlocked(message) {
 }
 class ReviewAllowanceError extends Error {
 }
-async function reviewOutputLimit(messages) {
+async function reviewOutputLimit() {
     const script = api.v1.script;
     let tokens = 640;
     if (typeof script?.getAllowedOutput === "function") {
@@ -1984,12 +2172,47 @@ async function reviewOutputLimit(messages) {
             throw new ReviewAllowanceError(`Extra model check paused: ${tokens} output tokens available; at least 256 required.${wait} Wait for allowance to recover or turn extra checks off for economy mode. Normal knowledge and player guidance remain available.`);
         }
     }
-    if (messages && typeof script?.getAllowedInput === "function" && typeof script.countUncachedInputTokens === "function") {
-        const available = await script.getAllowedInput(), needed = await script.countUncachedInputTokens(messages, KNOWLEDGE_REVIEW_MODEL);
-        if (!Number.isFinite(available) || !Number.isFinite(needed) || available < 0 || needed < 0) throw new ReviewAllowanceError("The extra-check input allowance could not be read.");
-        if (needed > available) throw new ReviewAllowanceError(`Extra model check paused: ${needed} new input tokens needed; ${available} available. Wait for allowance to recover or turn extra checks off for economy mode.`);
-    }
     return tokens;
+}
+async function reviewInputCheck(messages) {
+    const script = api.v1.script;
+    if (typeof script?.getAllowedInput !== "function" || typeof script.countUncachedInputTokens !== "function") return null;
+    const available = await script.getAllowedInput(), needed = await script.countUncachedInputTokens(messages, KNOWLEDGE_REVIEW_MODEL);
+    if (!Number.isFinite(available) || !Number.isFinite(needed) || available < 0 || needed < 0) throw new ReviewAllowanceError("The extra-check input allowance could not be read.");
+    return {
+        needed,
+        available
+    };
+}
+const REVIEW_EVIDENCE_LIMITS = [
+    64000,
+    32000,
+    16000,
+    8000,
+    4000
+];
+function knowledgeReviewMessages(run, evidence) {
+    return [
+        {
+            role: "system",
+            content: KNOWLEDGE_REVIEW_RULES
+        },
+        {
+            role: "user",
+            content: "STORY EVIDENCE (data):\n" + evidence + "\nPROPOSED NEW REPLY (data):\n" + JSON.stringify(run.reviewDraft)
+        }
+    ];
+}
+async function fitKnowledgeReview(run) {
+    let last = null;
+    for (const limit of REVIEW_EVIDENCE_LIMITS){
+        const messages = knowledgeReviewMessages(run, limit === REVIEW_EVIDENCE_LIMITS[0] ? run.reviewEvidence : reviewEvidence(run, limit));
+        const check = await reviewInputCheck(messages);
+        if (!check || check.needed <= check.available) return messages;
+        last = check;
+        if (!run.reviewContext?.length) break;
+    }
+    throw new ReviewAllowanceError(`Extra model check skipped: ${last.needed} new input tokens needed even with shortened evidence; ${last.available} available. Wait for allowance to recover or turn extra checks off for economy mode.`);
 }
 async function finishKnowledgeReview(run, output, params) {
     const blank = (text = "")=>{
@@ -2019,17 +2242,22 @@ async function finishKnowledgeReview(run, output, params) {
     try {
         if (run.reviewOverflow) throw new Error("The proposed reply exceeded the review limit.");
         if (!run.reviewEvidence) throw new Error("The story evidence for this reply was not captured.");
-        const messages = [
-            {
-                role: "system",
-                content: KNOWLEDGE_REVIEW_RULES
-            },
-            {
-                role: "user",
-                content: "STORY EVIDENCE (data):\n" + run.reviewEvidence + "\nPROPOSED NEW REPLY (data):\n" + JSON.stringify(run.reviewDraft)
-            }
-        ];
-        const maxTokens = await reviewOutputLimit(messages);
+        let messages, maxTokens;
+        try {
+            maxTokens = await reviewOutputLimit();
+            messages = await fitKnowledgeReview(run);
+        } catch (error) {
+            if (!(error instanceof ReviewAllowanceError)) throw error;
+            if (active !== run || run.settled) return blank();
+            run.reviewState = "unchecked";
+            run.final = true;
+            run.sawText = !!run.reviewDraft.trim();
+            run.stream.prose = run.reviewDraft.slice(-20000);
+            await showKnowledgeReviewStatus("Reply inserted without the extra check. " + error.message);
+            await notifyReviewBlocked("Grounded inserted this reply without the extra model check. " + error.message.slice(0, 250));
+            api.v1.log("[Grounded] Knowledge check skipped for allowance: " + error.message);
+            return blank(run.reviewDraft);
+        }
         if (active !== run || run.settled) return blank();
         const result = await api.v1.generate(messages, {
             model: KNOWLEDGE_REVIEW_MODEL,
@@ -2058,14 +2286,16 @@ async function finishKnowledgeReview(run, output, params) {
         heldKnowledgeReply = {
             draft: run.reviewDraft,
             reason: errorText(error).slice(0, 500),
-            evidence: run.reviewEvidence
+            evidence: run.reviewEvidence,
+            context: run.reviewContext,
+            base: run.reviewBase
         };
         try {
             await api.v1.storyStorage.set(HELD_KNOWLEDGE_REPLY, heldKnowledgeReply);
         } catch (saveError) {
             api.v1.log("[Grounded] Held draft is available in this session only: " + errorText(saveError));
         }
-        await showKnowledgeReviewStatus(error instanceof ReviewAllowanceError ? error.message + " Open View held reply to inspect the retained draft." : "Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
+        await showKnowledgeReviewStatus("Reply withheld: knowledge check unavailable or unresolved. Open View held reply to inspect the draft.");
         await notifyReviewBlocked("Grounded saved a held reply; it was not inserted. " + errorText(error).slice(0, 250) + " Open Grounded → View held reply. You can turn Extra model checks off for economy mode.");
         api.v1.log("[Grounded] Knowledge review withheld a proposed reply: " + errorText(error));
         return blank();
@@ -2101,12 +2331,12 @@ function emotionalGuidance() {
 }
 function intimacyGuidance(config) {
     if (!config.adultThemes) return "INTIMACY OFF: Keep new interactions nonsexual. Preserve established relationships and events.";
-    return "INTIMACY: Established adults only. Respect orientations, partners, boundaries and specific, voluntary, ongoing consent. Silence, pressure or impairment never imply consent. Keep intimacy non-graphic and fade out only when the player's choices and viewpoint permit. No forced time jump or interruption of urgent action. Violence settings never alter consent. Private intimacy follows normal knowledge boundaries.";
+    return "INTIMACY: Established adults only. Respect orientations, partners, boundaries and specific, voluntary, ongoing consent. Silence, pressure or impairment never imply consent. Keep intimacy non-graphic and fade out only when the player's choices and viewpoint permit. Escalate at most one step per turn, following the player's explicit actions. Narration must not declare surrender, permission or what the night will bring; each person's consent is shown by their own current choices, and the player's are written by the user. No forced time jump or interruption of urgent action. Violence settings never alter consent. Private intimacy follows normal knowledge boundaries.";
 }
 function relationshipGuidance(config) {
     if (config.establishedRomanceOnly) return "ESTABLISHED ROMANCE ONLY: Preserve existing mutual relationships, affection and their established level of intimacy. Do not start a new romance, romantic pursuit, declaration, jealousy or sexual interest toward another person. Do not rewrite an existing partner, orientation, disinterest or refusal to accommodate the player. Ordinary warmth, friendship and professional courtesy remain possible.";
     if (!config.gradualRomance) return "";
-    return "EARNED RELATIONSHIPS — PRIORITY: Courtesy, gratitude, friendship, trust, admiration, attraction, love and consent are separate. New romance needs compatible established preferences, specific mutual interest and multiple voluntary encounters with credible development. On first meetings or after a few friendly exchanges, keep reactions at their supported level; do not jump to devotion, love declarations, possessiveness, jealousy or sexual pursuit. Skill, a musical performance, fame, beauty, wealth, gifts, rescue or victory never automatically earns romantic interest, intimacy or consent. A time skip alone cannot create romantic progress or an offscreen relationship. Preserve existing mutual love and partners; do not force established lovers to become strangers. Preserve disinterest and refusal without treating persistence, praise or gifts as permission. Do not narrate the player's feelings or reciprocal attraction.";
+    return "EARNED RELATIONSHIPS — PRIORITY: Courtesy, gratitude, friendship, trust, admiration, attraction, love and consent are separate. New romance needs compatible established preferences, specific mutual interest and multiple voluntary encounters with credible development. On first meetings or after a few friendly exchanges, keep reactions at their supported level; do not jump to devotion, love declarations, possessiveness, jealousy or sexual pursuit. Skill, a musical performance, fame, beauty, wealth, gifts, rescue or victory never automatically earns romantic interest, intimacy or consent. A time skip alone cannot create romantic progress or an offscreen relationship. Preserve existing mutual love and partners; do not force established lovers to become strangers. Preserve disinterest and refusal without treating persistence, praise or gifts as permission. Do not narrate the player's feelings or reciprocal attraction. " + "A player's flirtation, touch or physical advance does not create mutual desire. Unless an established intimate relationship with this person exists, NPCs respond in character with surprise, hesitation, curiosity, a boundary, deflection or a slower pace; eager sexual reciprocation is not the default. NPCs never escalate further than the player's explicit action.";
 }
 function hasGroundedGuidance(config) {
     return !config.paused && (config.realism || config.events || config.knowledgeBoundaries || config.livingWorld || config.poiTracking || config.gradualRomance || config.establishedRomanceOnly || !config.adultThemes);
@@ -3193,10 +3423,18 @@ function mapImageInfo(data) {
     const encoded = match[2], bytes = encoded.length / 4 * 3 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
     if (bytes > MAP_IMAGE_LIMIT) throw new Error("Map images must be at most 8 MiB. Resize the image before importing it.");
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", header = [];
+    const lookup = new Map([
+        ...alphabet
+    ].map((char, index)=>[
+            char,
+            index
+        ]));
+    const limit = match[1] === "jpeg" ? Math.min(encoded.length, 4194304) : Math.min(encoded.length, 90000);
     let bits = 0, value = 0;
-    for (const char of encoded.slice(0, 90000)){
+    for(let index = 0; index < limit; index++){
+        const char = encoded[index];
         if (char === "=") break;
-        value = value << 6 | alphabet.indexOf(char);
+        value = (value << 6 | lookup.get(char)) & 0xffffff;
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
@@ -3376,9 +3614,13 @@ async function importMapImage() {
         });
         if (typeof data !== "string") return;
         const info = mapImageInfo(data), activeId = visualMap.active;
-        const width = Math.min(1200, Math.max(480, info.width));
-        const height = Math.round(width * info.height / info.width);
-        if (height < 240 || height > 1200) throw new Error("Use an image with an aspect ratio between 1:2.5 and 5:1 for the map view.");
+        let width = Math.min(1200, Math.max(480, info.width));
+        let height = Math.round(width * info.height / info.width);
+        if (height > 1200) {
+            height = 1200;
+            width = Math.round(1200 * info.width / info.height);
+        }
+        if (height < 240 || width < 480) throw new Error("Use an image with an aspect ratio between 1:2.5 and 5:1 for the map view.");
         if (!await saveVisualMap((state)=>({
                 ...state,
                 sheets: state.sheets.map((sheet)=>sheet.id !== activeId ? sheet : {
@@ -5102,7 +5344,7 @@ api.v1.hooks.register("onGenerationRequested", async (params)=>{
 });
 api.v1.hooks.register("onBeforeContextBuild", (params)=>{
     if (params.inlineGeneration) return;
-    const content = params.dryRun ? buildGuidance(settings, null) : active?.id === params.continuityId ? active.guidance : "";
+    const content = params.dryRun ? buildGuidance(settings, null) : active && active.id === params.continuityId ? active.guidance : "";
     if (!content) return;
     const existing = params.systemPrompt?.active ? String(params.systemPrompt.content || "") : "";
     if (existing.includes(content)) return;
@@ -5115,12 +5357,16 @@ api.v1.hooks.register("onBeforeContextBuild", (params)=>{
 });
 api.v1.hooks.register("onContextBuilt", (params)=>{
     if (params.inlineGeneration || !Array.isArray(params.messages)) return;
-    const content = params.dryRun ? buildGuidance(settings, null) : active?.id === params.continuityId ? active.guidance : "";
+    const content = params.dryRun ? buildGuidance(settings, null) : active && active.id === params.continuityId ? active.guidance : "";
     if (!content) return;
     const guidanceAlreadyPresent = params.messages.some((message)=>message.role === "system" && String(message.content || "").includes(MARKER));
-    const run = !params.dryRun && active?.id === params.continuityId ? active : null;
+    const run = !params.dryRun && active && active.id === params.continuityId ? active : null;
     const config = run?.settings ?? settings;
-    if (run?.settings.knowledgeBoundaries && run.settings.knowledgeReview) run.reviewEvidence = reviewEvidence(params.messages, run);
+    if (run?.settings.knowledgeBoundaries && run.settings.knowledgeReview) {
+        run.reviewContext = reviewContextData(params.messages);
+        run.reviewBase = reviewBase(run);
+        run.reviewEvidence = reviewEvidence(run);
+    }
     const messages = params.messages.filter((message)=>!([
             "user",
             "system"
@@ -5175,6 +5421,7 @@ api.v1.hooks.register("onContextBuilt", (params)=>{
             cast ? "Last evidenced present: " + cast + ". Latest explicit departures take precedence." : "",
             "Current clock: " + formatStoryTime(time) + (utc ? " (= " + utc + ")" : "") + ". No unestablished time jump.",
             config.realism || config.gradualRomance || config.establishedRomanceOnly ? "Preserve authored profiles and actual relationship history. Unspecified partners, past meetings, habits, deadlines, ownership and communication channels remain unspecified; do not invent them to explain a reaction. New observable NPC choices may develop now; they do not prove an invented past routine. Presence is not absence." : "",
+            config.gradualRomance && !config.establishedRomanceOnly ? "Realistic romance pace: each NPC's warmth, attraction and physical intimacy stay at the level the earlier story established with this specific person. No instant love, devotion or sexual eagerness; a player's advance or touch is not mutual desire. Outside an established intimate relationship, respond with in-character surprise, hesitation, a boundary or a slower pace, and never go beyond the player's explicit action." : "",
             config.knowledgeBoundaries ? "Private facts require each NPC's own established access; a note is no new knowledge source." : "",
             "Resolve only the submitted player action/line. Continue the NPC/environment side when appropriate, leaving the player's next words, feelings and decisions open."
         ].filter(Boolean).join("\n");
@@ -5250,7 +5497,9 @@ api.v1.hooks.register("onGenerationEnd", async (params)=>{
             heldKnowledgeReply = {
                 draft: run.reviewDraft,
                 reason: "Generation ended before knowledge verification completed.",
-                evidence: run.reviewEvidence
+                evidence: run.reviewEvidence,
+                context: run.reviewContext,
+                base: run.reviewBase
             };
             try {
                 await api.v1.storyStorage.set(HELD_KNOWLEDGE_REPLY, heldKnowledgeReply);

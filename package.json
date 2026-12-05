@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/audit.mjs"
+    "test": "node tests/audit.mjs",
+    "test:report": "node tests/audit.mjs --write-report"
   }
 }
